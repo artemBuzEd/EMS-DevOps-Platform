@@ -53,6 +53,12 @@ public class InMemoryEventRepository : IEventRepository
     public Task<PagedResult<Event>> GetUpComingEventsByCategoryAsync(string categoryName, int page, int pageSize) =>
         Task.FromResult(new PagedResult<Event>(new List<Event>(), 0, page, pageSize));
 
+    public Task<(long Total, long Upcoming)> GetOverviewCountsAsync(DateTime utcNow, CancellationToken cancellationToken)
+    {
+        var events = _store.Values;
+        return Task.FromResult(((long)events.Count, events.LongCount(e => e.DateRange.Start >= utcNow)));
+    }
+
     public Task<IEnumerable<Event>> GetEventsByDateAsync(DateTime startDate, DateTime endDate) =>
         Task.FromResult<IEnumerable<Event>>(_store.Values);
 

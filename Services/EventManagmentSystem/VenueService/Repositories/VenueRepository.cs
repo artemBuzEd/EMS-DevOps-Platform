@@ -14,6 +14,10 @@ public class VenueRepository : GenericRepository<Venue>, IVenueRepository
 
     }
 
+    public Task<long> CountAsync(CancellationToken cancellationToken) =>
+        _sqlConnection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT COUNT(*) FROM venues",
+            transaction: _dbTransaction, cancellationToken: cancellationToken));
+
     public async Task<IEnumerable<Venue>> GetByCityAsync(string _city)
     {
         string sql = @"SELECT * FROM venues WHERE city = @city";

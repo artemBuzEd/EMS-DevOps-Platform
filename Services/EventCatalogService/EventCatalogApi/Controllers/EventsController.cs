@@ -3,6 +3,7 @@ using Application.DTOs;
 using Application.Events.Commands.CreateEvent;
 using Application.Events.Commands.DeleteEvent;
 using Application.Events.Commands.UpdateEvent;
+using Application.Events.Queries;
 using Application.Events.Queries.GetAllEventsByDateRangeQuery;
 using Application.Events.Queries.GetAllEventsQuery;
 using Application.Events.Queries.GetCategoryNamesQuery;
@@ -52,6 +53,12 @@ public class EventsController : BaseApiController
         var query = new GetCategoryNamesQuery();
         return await HandleRequest<GetCategoryNamesQuery, IEnumerable<string>>(query, cancellationToken);
     }
+
+    [Authorize(Roles = "admin")]
+    [HttpGet("admin/overview-counts")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public Task<EventOverviewCounts> GetOverviewCounts(CancellationToken cancellationToken) =>
+        Mediator.Send(new GetEventOverviewCounts(), cancellationToken);
 
     [AllowAnonymous]
     [HttpGet("upcoming")]

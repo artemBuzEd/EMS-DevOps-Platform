@@ -13,5 +13,6 @@ public interface IGenericRepository<TEntity> where TEntity : class
     Task<TEntity> CreateAsync(TEntity entity);
     
     IQueryable<TEntity> FindAll();
+    Task<long> CountAsync(CancellationToken cancellationToken, Expression<Func<TEntity, bool>>? predicate = null);
     Task<IEnumerable<TEntity>> FindByCondition(Expression<Func<TEntity, bool>> predicate);
 }

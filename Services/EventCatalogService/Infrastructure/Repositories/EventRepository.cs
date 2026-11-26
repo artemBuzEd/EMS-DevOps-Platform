@@ -142,6 +142,28 @@ public class EventRepository : IEventRepository
         return names.OrderBy(n => n);
     }
 
+    public async Task<(long Total, long Upcoming)> GetOverviewCountsAsync(DateTime utcNow, CancellationToken cancellationToken)
+    {
+        var filter = Builders<Event>.Filter;
+        // The date range serializer also supports legacy ISO strings for start dates.
+        var legacyStartAsDate = new BsonDocument("$convert", new BsonDocument
+        {
+            { "input", "$dateRange.start" },
+            { "to", "date" },
+            { "onError", BsonNull.Value },
+            { "onNull", BsonNull.Value }
+        });
+        var legacyUpcoming = filter.Type("dateRange.start", BsonType.String)
+            & new BsonDocument("$expr", new BsonDocument("$gte", new BsonArray { legacyStartAsDate, utcNow }));
+        var upcoming = filter.Gte("dateRange.start", utcNow) | legacyUpcoming;
+
+        var totalTask = _context.Events.CountDocumentsAsync(filter.Empty,
+            new CountOptions { Hint = "_id_" }, cancellationToken);
+        var upcomingTask = _context.Events.CountDocumentsAsync(upcoming, cancellationToken: cancellationToken);
+        await Task.WhenAll(totalTask, upcomingTask);
+        return (await totalTask, await upcomingTask);
+    }
+
     public async Task<IEnumerable<Event>> GetByIdsAsync(IEnumerable<string> ids)
     {
         var idList = ids.ToList();

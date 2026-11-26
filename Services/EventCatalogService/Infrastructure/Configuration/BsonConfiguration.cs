@@ -10,28 +10,27 @@ namespace Infrastructure.Configuration;
 
 public class BsonConfiguration
 {
-    private static bool _isConfigured = false;
+    private static readonly object ConfigurationLock = new();
+    private static bool _isConfigured;
 
     public static void Configure()
     {
-        if(_isConfigured) return;
-        
-        RegisterConventions();
-        
-        RegisterCustomSerializers();
-        
-        
-        var pack = new ConventionPack
+        lock (ConfigurationLock)
         {
-            new CamelCaseElementNameConvention(),
-            new IgnoreExtraElementsConvention(true),
-            new EnumRepresentationConvention(MongoDB.Bson.BsonType.String)
-        };
-        ConventionRegistry.Register("defaultConventions", pack, t => true); 
-        
-        RegisterEntityMaps();
-        
-        _isConfigured = true;
+            if (_isConfigured) return;
+
+            RegisterConventions();
+            RegisterCustomSerializers();
+            var pack = new ConventionPack
+            {
+                new CamelCaseElementNameConvention(),
+                new IgnoreExtraElementsConvention(true),
+                new EnumRepresentationConvention(BsonType.String)
+            };
+            ConventionRegistry.Register("defaultConventions", pack, t => true);
+            RegisterEntityMaps();
+            _isConfigured = true;
+        }
     }
     
     private static void RegisterCustomSerializers()

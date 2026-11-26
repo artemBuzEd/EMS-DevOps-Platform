@@ -76,6 +76,9 @@ public class GenericRepository<TEntity> : IGenericRepository<TEntity> where TEnt
         return _context.Set<TEntity>().AsNoTracking();
     }
 
+    public Task<long> CountAsync(CancellationToken cancellationToken, Expression<Func<TEntity, bool>>? predicate = null) =>
+        predicate is null ? _table.LongCountAsync(cancellationToken) : _table.LongCountAsync(predicate, cancellationToken);
+
     public virtual async Task<IEnumerable<TEntity>> FindByCondition(Expression<Func<TEntity, bool>> predicate)
     { 
         return await _context.Set<TEntity>().Where(predicate).AsNoTracking().ToListAsync(); 

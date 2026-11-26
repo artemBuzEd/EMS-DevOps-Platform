@@ -37,6 +37,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EventCatalogApi.Integration
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Aggregator.IntegrationTests", "Aggregator.IntegrationTests\Aggregator.IntegrationTests.csproj", "{D12FCE15-8A14-4012-BF32-457C76760B16}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VenueService.IntegrationTests", "Services\EventManagmentSystem\VenueService.IntegrationTests\VenueService.IntegrationTests.csproj", "{F1122E66-A6A9-437B-979C-AB30F2A13487}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -203,6 +205,18 @@ Global
 		{D12FCE15-8A14-4012-BF32-457C76760B16}.Release|x64.Build.0 = Release|Any CPU
 		{D12FCE15-8A14-4012-BF32-457C76760B16}.Release|x86.ActiveCfg = Release|Any CPU
 		{D12FCE15-8A14-4012-BF32-457C76760B16}.Release|x86.Build.0 = Release|Any CPU
+		{F1122E66-A6A9-437B-979C-AB30F2A13487}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F1122E66-A6A9-437B-979C-AB30F2A13487}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F1122E66-A6A9-437B-979C-AB30F2A13487}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F1122E66-A6A9-437B-979C-AB30F2A13487}.Debug|x64.Build.0 = Debug|Any CPU
+		{F1122E66-A6A9-437B-979C-AB30F2A13487}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F1122E66-A6A9-437B-979C-AB30F2A13487}.Debug|x86.Build.0 = Debug|Any CPU
+		{F1122E66-A6A9-437B-979C-AB30F2A13487}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F1122E66-A6A9-437B-979C-AB30F2A13487}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F1122E66-A6A9-437B-979C-AB30F2A13487}.Release|x64.ActiveCfg = Release|Any CPU
+		{F1122E66-A6A9-437B-979C-AB30F2A13487}.Release|x64.Build.0 = Release|Any CPU
+		{F1122E66-A6A9-437B-979C-AB30F2A13487}.Release|x86.ActiveCfg = Release|Any CPU
+		{F1122E66-A6A9-437B-979C-AB30F2A13487}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -218,5 +232,6 @@ Global
 		{40415649-5DA4-4BDA-8DAA-E1B981B850A0} = {BBCBFD21-87FB-4FAA-A21F-9C4ED6EBA586}
 		{627DD16C-7B67-466B-98EE-8A500491C647} = {A5F46662-BA3B-498F-BF37-D4662E173B77}
 		{B03BCC8C-928E-44A4-B7EA-19BF1A100A14} = {BBCBFD21-87FB-4FAA-A21F-9C4ED6EBA586}
+		{F1122E66-A6A9-437B-979C-AB30F2A13487} = {6D64A1A2-97E0-463F-B68E-8E34382CEDBE}
 	EndGlobalSection
 EndGlobal

@@ -19,13 +19,17 @@ public class TestAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        var claims = new[]
+        if (Request.Headers.Authorization != SchemeName)
+            return Task.FromResult(AuthenticateResult.NoResult());
+
+        var claims = new List<Claim>
         {
             new Claim(ClaimTypes.NameIdentifier, TestUserSub),
             new Claim("preferred_username", "testuser"),
-            new Claim(ClaimTypes.Role, "admin"),
             new Claim(ClaimTypes.Role, "organizer"),
         };
+        if (Request.Headers["X-Test-Roles"] != "organizer")
+            claims.Add(new Claim(ClaimTypes.Role, "admin"));
 
         var identity = new ClaimsIdentity(claims, SchemeName);
         var principal = new ClaimsPrincipal(identity);

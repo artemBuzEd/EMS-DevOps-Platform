@@ -103,8 +103,9 @@ builder.Services.AddScoped(typeof(IRequestExceptionHandler<,,>), typeof(Exceptio
 
 var app = builder.Build();
 
-using (var scope = app.Services.CreateScope())
+if (!app.Environment.IsEnvironment("Testing"))
 {
+    using var scope = app.Services.CreateScope();
     await MongoDbDiInjection.InitializeDatabaseAsync(scope.ServiceProvider);
 }
 

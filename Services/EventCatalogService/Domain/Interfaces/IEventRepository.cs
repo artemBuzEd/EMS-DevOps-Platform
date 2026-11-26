@@ -14,6 +14,7 @@ public interface IEventRepository
     Task<IQueryable<Event>> SearchByTitleAsync(string title);
     Task<IQueryable<Event>> SearchByTextAsync(string searchText);
     Task<PagedResult<Event>> GetUpComingEventsByCategoryAsync(string categoryName, int page, int pageSize);
+    Task<(long Total, long Upcoming)> GetOverviewCountsAsync(DateTime utcNow, CancellationToken cancellationToken);
     Task<IEnumerable<Event>> GetEventsByDateAsync(DateTime startDate, DateTime endDate);
     Task<PagedResult<Event>> GetPagedEventsAsync(int page, int pageSize, string? categoryName);
     Task<IEnumerable<Event>> GetByIdsAsync(IEnumerable<string> ids);

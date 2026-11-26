@@ -17,7 +17,16 @@ public class VenueController : ControllerBase
         _uow = uow;
         _logger = logger;
     }
-    
+    [Authorize(Roles = "admin")]
+    [HttpGet("admin/overview-counts")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> GetOverviewCounts(CancellationToken cancellationToken)
+    {
+        var totalVenues = await _uow.VenueRepository.CountAsync(cancellationToken);
+        _uow.Commit();
+        return Ok(new { totalVenues });
+    }
+
     [AllowAnonymous]
     [HttpGet("GetAllVenues")]
     public async Task<ActionResult<IEnumerable<Venue>>> GetAllVenues()
