@@ -35,6 +35,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UserProfileService.Integrat
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EventCatalogApi.IntegrationTests", "Services\EventCatalogService\EventCatalogApi.IntegrationTests\EventCatalogApi.IntegrationTests.csproj", "{B03BCC8C-928E-44A4-B7EA-19BF1A100A14}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Aggregator.IntegrationTests", "Aggregator.IntegrationTests\Aggregator.IntegrationTests.csproj", "{D12FCE15-8A14-4012-BF32-457C76760B16}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -189,6 +191,18 @@ Global
 		{B03BCC8C-928E-44A4-B7EA-19BF1A100A14}.Release|x64.Build.0 = Release|Any CPU
 		{B03BCC8C-928E-44A4-B7EA-19BF1A100A14}.Release|x86.ActiveCfg = Release|Any CPU
 		{B03BCC8C-928E-44A4-B7EA-19BF1A100A14}.Release|x86.Build.0 = Release|Any CPU
+		{D12FCE15-8A14-4012-BF32-457C76760B16}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D12FCE15-8A14-4012-BF32-457C76760B16}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D12FCE15-8A14-4012-BF32-457C76760B16}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{D12FCE15-8A14-4012-BF32-457C76760B16}.Debug|x64.Build.0 = Debug|Any CPU
+		{D12FCE15-8A14-4012-BF32-457C76760B16}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{D12FCE15-8A14-4012-BF32-457C76760B16}.Debug|x86.Build.0 = Debug|Any CPU
+		{D12FCE15-8A14-4012-BF32-457C76760B16}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D12FCE15-8A14-4012-BF32-457C76760B16}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D12FCE15-8A14-4012-BF32-457C76760B16}.Release|x64.ActiveCfg = Release|Any CPU
+		{D12FCE15-8A14-4012-BF32-457C76760B16}.Release|x64.Build.0 = Release|Any CPU
+		{D12FCE15-8A14-4012-BF32-457C76760B16}.Release|x86.ActiveCfg = Release|Any CPU
+		{D12FCE15-8A14-4012-BF32-457C76760B16}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
