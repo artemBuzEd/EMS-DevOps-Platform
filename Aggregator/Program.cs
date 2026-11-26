@@ -100,12 +100,12 @@ builder.Services.AddScoped<AggregatorGrpcService>();
 
 builder.Services.AddHttpClient("EventCatalogService", client =>
 {
-    client.BaseAddress = new Uri(builder.Configuration["services:EventCatalogService:https:0"] ?? throw new InvalidOperationException("ENV missing"));
+    client.BaseAddress = new Uri(builder.Configuration["services:EventCatalogService:https:0"] ?? "http://EventCatalogService");
 }).AddHttpMessageHandler<AuthHeaderForwardingHandler>();
 
 builder.Services.AddHttpClient("UserProfileService", client =>
 {
-    client.BaseAddress = new Uri(builder.Configuration["services:UserProfileService:https:0"] ?? throw new InvalidOperationException("ENV missing"));
+    client.BaseAddress = new Uri(builder.Configuration["services:UserProfileService:https:0"] ?? "http://UserProfileService");
 }).AddHttpMessageHandler<AuthHeaderForwardingHandler>();
 
 builder.Services.AddHttpClient("VenueService", client =>
