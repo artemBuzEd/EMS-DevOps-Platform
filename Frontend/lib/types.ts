@@ -170,6 +170,15 @@ export interface UserDashboardResponse {
   myComments: UserComment[];
 }
 
+export interface AdminOverview {
+  totalUsers: number | null;
+  totalEvents: number | null;
+  upcomingEvents: number | null;
+  totalVenues: number | null;
+  totalComments: number | null;
+  commentsLast7Days: number | null;
+}
+
 // ── Edit Profile (/settings/profile) ─────────────────────────────────────────
 // GET /api/users/UserProfile/{userId} -> UserProfileResponceDTO (snake_case wire).
 // Note: `birth_date` is a non-nullable C# DateTime, so a never-set value arrives as

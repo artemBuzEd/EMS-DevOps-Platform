@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { BellIcon, SettingsIcon } from "./icons";
 import { getUserProfile, mediaUrl } from "@/lib/api";
@@ -26,6 +27,23 @@ export function Navbar() {
   const canCreate =
     !!user &&
     (user.roles.includes("organizer") || user.roles.includes("admin"));
+  const showAdminLink = authenticated && user?.roles.includes("admin");
+  const onAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
+
+  const adminLink = showAdminLink && (
+    <Link
+      href="/admin"
+      aria-current={onAdmin ? "page" : undefined}
+      onClick={(event) => {
+        if (!guard()) event.preventDefault();
+      }}
+      className={`rounded text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo ${
+        onAdmin ? "text-on-surface" : "text-on-surface-variant hover:text-on-surface"
+      }`}
+    >
+      Admin Console
+    </Link>
+  );
 
   // All in-app navigation passes through the guard so the Edit Profile page can warn
   // about unsaved changes before the route changes. Elsewhere the guard always allows.
@@ -35,7 +53,7 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 border-b border-white/[0.07] bg-surface/80 backdrop-blur-xl">
-      <div className="mx-auto flex h-14 max-w-[1200px] items-center gap-6 px-5 sm:px-8">
+      <div className="mx-auto flex h-14 max-w-[1200px] items-center gap-3 px-4 sm:gap-6 sm:px-8">
         <button
           type="button"
           onClick={() => navigate("/")}
@@ -69,9 +87,10 @@ export function Navbar() {
           >
             Venues
           </button>
+          {adminLink}
         </nav>
 
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-2 sm:gap-3">
           {canCreate && (
             <button
               type="button"
@@ -102,6 +121,11 @@ export function Navbar() {
           <AuthControl />
         </div>
       </div>
+      {showAdminLink && (
+        <nav aria-label="Admin Console" className="border-t border-white/[0.07] px-4 py-2 sm:px-8 md:hidden">
+          {adminLink}
+        </nav>
+      )}
     </header>
   );
 }

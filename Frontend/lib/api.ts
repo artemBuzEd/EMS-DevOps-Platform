@@ -1,4 +1,5 @@
 import type {
+  AdminOverview,
   Comment,
   CreateEventCalendarRequest,
   CreateEventRequest,
@@ -198,6 +199,18 @@ export async function getUserDashboard(
   const data = (await res.json()) as UserDashboardResponse;
   dashboardCache = data;
   return data;
+}
+
+export async function getAdminOverview(signal?: AbortSignal): Promise<AdminOverview> {
+  const res = await authedFetch(`${BASE_URL}/api/aggregator/admin/overview`, {
+    signal,
+    cache: "no-store",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, `GET admin overview failed (${res.status})`);
+  }
+  return (await res.json()) as AdminOverview;
 }
 
 // ── Edit Profile (/settings/profile) ─────────────────────────────────────────
