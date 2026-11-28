@@ -55,7 +55,8 @@ public class AggregatorGrpcService
         };
     }
 
-    public async Task<Dictionary<string, string>> GetEventTitlesByIdsAsync(IEnumerable<string> eventIds)
+    public async Task<Dictionary<string, string>> GetEventTitlesByIdsAsync(IEnumerable<string> eventIds,
+        DateTime? deadline = null, CancellationToken cancellationToken = default)
     {
         var distinctIds = eventIds.Distinct().ToList();
         if (distinctIds.Count == 0)
@@ -66,7 +67,8 @@ public class AggregatorGrpcService
         var request = new GetEventsByIdsRequest();
         request.EventIds.AddRange(distinctIds);
 
-        var response = await _eventClient.GetEventsByIdsAsync(request);
+        var response = await _eventClient.GetEventsByIdsAsync(
+            request, deadline: deadline, cancellationToken: cancellationToken);
         return response.Events.ToDictionary(e => e.Id, e => e.Title);
     }
 

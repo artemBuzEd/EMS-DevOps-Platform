@@ -14,6 +14,9 @@ public sealed class CustomWebApplicationFactory : WebApplicationFactory<Program>
     public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> SendDownstreamAsync { get; init; } =
         (_, _) => throw new InvalidOperationException("Unexpected downstream request.");
 
+    // Strict: a test sets up each EventCatalog call it expects.
+    public Mock<EventCatalog.EventCatalogClient> EventCatalogClient { get; } = new(MockBehavior.Strict);
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
@@ -25,7 +28,7 @@ public sealed class CustomWebApplicationFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<EventCatalog.EventCatalogClient>();
             services.RemoveAll<UserProfile.UserProfileClient>();
-            services.AddSingleton(new Mock<EventCatalog.EventCatalogClient>(MockBehavior.Strict).Object);
+            services.AddSingleton(EventCatalogClient.Object);
             services.AddSingleton(new Mock<UserProfile.UserProfileClient>(MockBehavior.Strict).Object);
 
             services.AddAuthentication(TestAuthHandler.SchemeName)
