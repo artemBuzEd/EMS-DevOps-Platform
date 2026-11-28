@@ -1,4 +1,5 @@
 import type {
+  AdminComment,
   AdminOverview,
   Comment,
   CreateEventCalendarRequest,
@@ -211,6 +212,22 @@ export async function getAdminOverview(signal?: AbortSignal): Promise<AdminOverv
     throw new ApiError(res.status, `GET admin overview failed (${res.status})`);
   }
   return (await res.json()) as AdminOverview;
+}
+
+// `query` holds the filters and page exactly as they appear in the page URL.
+export async function getAdminComments(
+  query: string,
+  signal?: AbortSignal,
+): Promise<PagedResult<AdminComment>> {
+  const res = await authedFetch(`${BASE_URL}/api/aggregator/admin/comments?${query}`, {
+    signal,
+    cache: "no-store",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, `GET admin comments failed (${res.status})`);
+  }
+  return (await res.json()) as PagedResult<AdminComment>;
 }
 
 // ── Edit Profile (/settings/profile) ─────────────────────────────────────────

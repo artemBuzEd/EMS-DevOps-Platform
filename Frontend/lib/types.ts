@@ -179,6 +179,21 @@ export interface AdminOverview {
   commentsLast7Days: number | null;
 }
 
+// GET /api/aggregator/admin/comments -> PagedResult<AdminComment>
+export interface AdminComment {
+  id: number;
+  authorId: string;
+  authorFirstName: string;
+  authorLastName: string;
+  eventId: string;
+  text: string;
+  rating: number;
+  addedAt: string; // ISO 8601, date only
+  eventTitle: string | null;
+  // "Unknown" means the event couldn't be checked, which isn't the same as deleted.
+  eventState: "Found" | "Deleted" | "Unknown";
+}
+
 // ── Edit Profile (/settings/profile) ─────────────────────────────────────────
 // GET /api/users/UserProfile/{userId} -> UserProfileResponceDTO (snake_case wire).
 // Note: `birth_date` is a non-nullable C# DateTime, so a never-set value arrives as
