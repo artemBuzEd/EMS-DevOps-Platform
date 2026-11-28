@@ -90,6 +90,7 @@ builder.Services.AddScoped<IUserCommentService, UserCommentService>();
 builder.Services.AddScoped<IUserProfileService, UserProfileService>();
 builder.Services.AddScoped<IUserEventCalendarService, UserEventCalendarService>();
 builder.Services.AddScoped<IAdminOverviewService, AdminOverviewService>();
+builder.Services.AddScoped<IAdminCommentService, AdminCommentService>();
 //Validation
 builder.Services.AddFluentValidationAutoValidation();
 builder.Services.AddFluentValidationClientsideAdapters();

@@ -73,4 +73,38 @@ public class UserCommentRepository : GenericRepository<UserComment>, IUserCommen
         
         return await PagedList<UserComment>.ToPagedListAsync(query.AsNoTracking(), parameters.PageNumber, parameters.PageSize);
     }
+
+    public async Task<PagedList<UserComment>> GetForAdminAsync(AdminCommentParameters parameters,
+        CancellationToken cancellationToken)
+    {
+        var query = _table.AsNoTracking().Include(c => c.user).AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(parameters.EventId))
+            query = query.Where(c => c.event_id == parameters.EventId);
+        if (!string.IsNullOrWhiteSpace(parameters.AuthorId))
+            query = query.Where(c => c.user_id == parameters.AuthorId);
+        if (parameters.Rating is { } rating)
+            query = query.Where(c => c.rating == rating);
+        if (parameters.From is { } from)
+        {
+            var start = from.ToDateTime(TimeOnly.MinValue);
+            query = query.Where(c => c.added_at >= start);
+        }
+        if (parameters.To is { } to)
+        {
+            var end = to.ToDateTime(TimeOnly.MaxValue);
+            query = query.Where(c => c.added_at <= end);
+        }
+        if (!string.IsNullOrWhiteSpace(parameters.Search))
+        {
+            var term = parameters.Search.Trim().ToLower();
+            query = query.Where(c => c.comment.ToLower().Contains(term));
+        }
+
+        // added_at is stored as a date, so the id breaks ties within a day.
+        query = query.OrderByDescending(c => c.added_at).ThenByDescending(c => c.id);
+
+        return await PagedList<UserComment>.ToPagedListAsync(query, parameters.Page, parameters.PageSize,
+            cancellationToken);
+    }
 }

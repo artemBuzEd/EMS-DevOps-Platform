@@ -1,0 +1,11 @@
+namespace BLL.DTOs.Responce;
+
+public sealed record AdminCommentResponse(
+    int Id,
+    string AuthorId,
+    string AuthorFirstName,
+    string AuthorLastName,
+    string EventId,
+    string Text,
+    int Rating,
+    DateTime AddedAt);

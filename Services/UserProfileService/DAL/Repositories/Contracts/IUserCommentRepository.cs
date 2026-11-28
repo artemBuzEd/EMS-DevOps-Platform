@@ -12,4 +12,5 @@ public interface IUserCommentRepository : IGenericRepository<UserComment>
 
     Task<UserInfoAndComment?> GetUserInfoByCommentId(int id);
     Task<PagedList<UserComment>> GetAllPaginatedAsync(UserCommentParameters parameters, ISortHelper<UserComment> sortHelper);
+    Task<PagedList<UserComment>> GetForAdminAsync(AdminCommentParameters parameters, CancellationToken cancellationToken);
 }
