@@ -1,8 +1,10 @@
+using BLL.DTOs.Responce;
+using BLL.Services.Contracts;
 using DAL.UoW;
 
 namespace BLL.Services;
 
-public class AdminOverviewService(IUnitOfWork unitOfWork)
+public class AdminOverviewService(IUnitOfWork unitOfWork) : IAdminOverviewService
 {
     public async Task<UserOverviewCounts> GetCountsAsync(CancellationToken cancellationToken)
     {
@@ -18,5 +20,3 @@ public class AdminOverviewService(IUnitOfWork unitOfWork)
         return new UserOverviewCounts(totalUsers, totalComments, recentComments);
     }
 }
-
-public sealed record UserOverviewCounts(long TotalUsers, long TotalComments, long CommentsLast7Days);

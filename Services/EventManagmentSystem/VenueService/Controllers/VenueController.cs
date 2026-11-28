@@ -2,6 +2,7 @@ using EMS.DAL.ADO.NET.Entities;
 using EMS.DAL.ADO.NET.Repositories.Contracts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using VenueService.DTOs;
 
 namespace VenueService.Controllers;
 
@@ -22,9 +23,22 @@ public class VenueController : ControllerBase
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> GetOverviewCounts(CancellationToken cancellationToken)
     {
-        var totalVenues = await _uow.VenueRepository.CountAsync(cancellationToken);
-        _uow.Commit();
-        return Ok(new { totalVenues });
+        try
+        {
+            var totalVenues = await _uow.VenueRepository.CountAsync(cancellationToken);
+            _uow.Commit();
+            _logger.LogInformation("Returned venue overview counts.");
+            return Ok(new VenueOverviewCounts(totalVenues));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to retrieve venue overview counts.");
+            return StatusCode(500);
+        }
     }
 
     [AllowAnonymous]

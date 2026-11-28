@@ -45,6 +45,17 @@ public class AdminOverviewCountsTests
         Assert.Equal(7, counts.GetProperty("totalVenues").GetInt32());
     }
 
+    [Fact]
+    public async Task CountFailureReturnsAnInternalServerError()
+    {
+        using var factory = new TestFactory { FailCount = true };
+        using var client = CreateClient(factory, "admin");
+
+        using var response = await client.GetAsync(CountsPath);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+    }
+
     private static HttpClient CreateClient(WebApplicationFactory<Program> factory, string? role)
     {
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
@@ -56,6 +67,8 @@ public class AdminOverviewCountsTests
 
     private sealed class TestFactory : WebApplicationFactory<Program>
     {
+        public bool FailCount { get; init; }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Testing");
@@ -63,7 +76,10 @@ public class AdminOverviewCountsTests
             {
                 services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, TestAuthHandler>("Test", _ => { });
                 var repository = new Mock<IVenueRepository>(MockBehavior.Strict);
-                repository.Setup(repo => repo.CountAsync(It.IsAny<CancellationToken>())).ReturnsAsync(7L);
+                if (FailCount)
+                    repository.Setup(repo => repo.CountAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("Database unavailable"));
+                else
+                    repository.Setup(repo => repo.CountAsync(It.IsAny<CancellationToken>())).ReturnsAsync(7L);
                 var uow = new Mock<IUOW>();
                 uow.SetupGet(unit => unit.VenueRepository).Returns(repository.Object);
                 services.RemoveAll<IUOW>();

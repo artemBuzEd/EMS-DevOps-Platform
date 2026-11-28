@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Aggregator.DTOs;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Polly.CircuitBreaker;
@@ -54,6 +55,3 @@ public class AdminOverviewController(IHttpClientFactory httpClientFactory, ILogg
     private sealed record EventCounts([property: JsonRequired] long TotalEvents, [property: JsonRequired] long UpcomingEvents);
     private sealed record VenueCounts([property: JsonRequired] long TotalVenues);
 }
-
-public sealed record AdminOverviewResponse(
-    long? TotalUsers, long? TotalEvents, long? UpcomingEvents, long? TotalVenues, long? TotalComments, long? CommentsLast7Days);
