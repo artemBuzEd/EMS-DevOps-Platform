@@ -8,6 +8,7 @@ public class AdminCommentParameters
 
     public string? EventId { get; set; }
     public string? AuthorId { get; set; }
+    public CommentStatus? Status { get; set; }
 
     [Range(0, 5)]
     public int? Rating { get; set; }

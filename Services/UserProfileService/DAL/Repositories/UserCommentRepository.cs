@@ -15,30 +15,24 @@ public class UserCommentRepository : GenericRepository<UserComment>, IUserCommen
         
     }
     
-    public async Task<IEnumerable<UserComment?>> GetAllByEventId(string id)
+    private IQueryable<UserComment> Published => _table.Where(c => c.status == CommentStatus.Published);
+
+    public async Task<IEnumerable<UserComment>> GetAllByEventId(string id)
     {
-        return await _context.UserComments.AsNoTracking().Where(u => u.event_id == id).ToListAsync();
+        return await Published.AsNoTracking().Where(u => u.event_id == id).ToListAsync();
     }
 
-    public async Task<IEnumerable<UserComment?>> GetAllByUserId(string id)
+    public async Task<IEnumerable<UserComment>> GetAllByUserId(string id)
     {
-        return await _context.UserComments.AsNoTracking().Where(u => u.user_id == id).ToListAsync();
+        return await Published.AsNoTracking().Where(u => u.user_id == id).ToListAsync();
     }
-    
-    public override async Task UpdateAsync(UserComment entity)
-    {
-        if (entity == null)
-        {
-            throw new ArgumentNullException(nameof(entity) + "Can't be null. [UserProfileGenericRepository.UpdateAsync()]");
-        }
 
-        entity.is_changed = true;
-        await Task.Run(() => _table.Update(entity));
-    }
+    public Task<int[]> GetPublishedIdsByUserId(string id) =>
+        Published.Where(c => c.user_id == id).Select(c => c.id).ToArrayAsync();
 
     public Task<UserInfoAndComment?> GetUserInfoByCommentId(int commentId)
     {
-        var comment = _context.UserComments
+        var comment = Published
             .AsNoTracking()
             .Where(c => c.id == commentId)
             .Join(
@@ -60,7 +54,7 @@ public class UserCommentRepository : GenericRepository<UserComment>, IUserCommen
     public async Task<PagedList<UserComment>> GetAllPaginatedAsync(UserCommentParameters parameters,
         ISortHelper<UserComment> sortHelper)
     {
-        var query = _table.AsQueryable();
+        var query = Published;
         
         if(!string.IsNullOrEmpty(parameters.user_id))
             query = query.Where(u => u.user_id.Contains(parameters.user_id));
@@ -83,6 +77,8 @@ public class UserCommentRepository : GenericRepository<UserComment>, IUserCommen
             query = query.Where(c => c.event_id == parameters.EventId);
         if (!string.IsNullOrWhiteSpace(parameters.AuthorId))
             query = query.Where(c => c.user_id == parameters.AuthorId);
+        if (parameters.Status is { } status)
+            query = query.Where(c => c.status == status);
         if (parameters.Rating is { } rating)
             query = query.Where(c => c.rating == rating);
         if (parameters.From is { } from)
@@ -106,5 +102,19 @@ public class UserCommentRepository : GenericRepository<UserComment>, IUserCommen
 
         return await PagedList<UserComment>.ToPagedListAsync(query, parameters.Page, parameters.PageSize,
             cancellationToken);
+    }
+
+    public async Task<bool> SetModerationDecisionAsync(int id, CommentStatus from, CommentStatus to,
+        string actorId, DateTime decidedAt, string? reasonCode, string? note, CancellationToken cancellationToken)
+    {
+        var updated = await _table.Where(c => c.id == id && c.status == from)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(c => c.status, to)
+                .SetProperty(c => c.decision_source, CommentDecisionSource.Admin)
+                .SetProperty(c => c.decision_actor_id, actorId)
+                .SetProperty(c => c.decision_at, decidedAt)
+                .SetProperty(c => c.decision_reason_code, reasonCode)
+                .SetProperty(c => c.decision_note, note), cancellationToken);
+        return updated == 1;
     }
 }

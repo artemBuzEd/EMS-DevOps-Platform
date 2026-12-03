@@ -38,6 +38,21 @@ namespace DAL.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("decision_actor_id")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("decision_at")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("decision_note")
+                        .HasColumnType("text");
+
+                    b.Property<string>("decision_reason_code")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("decision_source")
+                        .HasColumnType("integer");
+
                     b.Property<string>("event_id")
                         .IsRequired()
                         .HasColumnType("text");
@@ -50,6 +65,12 @@ namespace DAL.Migrations
                     b.Property<int>("rating")
                         .HasColumnType("integer");
 
+                    b.Property<int>("status")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("user_id")
                         .IsRequired()
                         .HasColumnType("text");
@@ -57,6 +78,8 @@ namespace DAL.Migrations
                     b.HasKey("id");
 
                     b.HasIndex("event_id");
+
+                    b.HasIndex("status");
 
                     b.HasIndex("user_id");
 

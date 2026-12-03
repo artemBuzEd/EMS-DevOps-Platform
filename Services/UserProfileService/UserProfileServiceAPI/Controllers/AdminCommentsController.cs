@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using BLL.DTOs.Request.UserComment;
 using BLL.DTOs.Responce;
 using BLL.Services.Contracts;
 using DAL.Entities.HelpModels;
@@ -16,4 +18,25 @@ public class AdminCommentsController(IAdminCommentService comments) : Controller
     public Task<PagedResponse<AdminCommentResponse>> GetComments(
         [FromQuery] AdminCommentParameters parameters, CancellationToken cancellationToken) =>
         comments.GetCommentsAsync(parameters, cancellationToken);
+
+    [HttpPost("reject")]
+    public async Task<ActionResult<CommentModerationResult>> Reject(
+        RejectCommentsRequest request, CancellationToken cancellationToken)
+    {
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(actorId))
+            return Unauthorized();
+
+        return await comments.RejectAsync(request, actorId, cancellationToken);
+    }
+
+    [HttpPost("{id:int}/restore")]
+    public async Task<ActionResult<CommentModerationResult>> Restore(int id, CancellationToken cancellationToken)
+    {
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(actorId))
+            return Unauthorized();
+
+        return await comments.RestoreAsync(id, actorId, cancellationToken);
+    }
 }

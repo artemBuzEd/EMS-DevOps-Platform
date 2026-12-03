@@ -8,6 +8,7 @@ using DAL.Entities.HelpModels;
 using DAL.Helpers;
 using DAL.UoW;
 using Mapster;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 
@@ -37,25 +38,39 @@ public class UserCommentService : IUserCommentService
     public async Task<IEnumerable<UserCommentResponceDTO>> GetAllByUserId(string userId)
     {
         string cacheKey = AuthorCommentsCacheKey(userId);
+        var repository = _unitOfWork.UserCommentRepository;
+        var cacheHit = true;
 
-        var allComments = await _cache.GetOrCreateAsync(cacheKey, async token =>
+        var allComments = await _cache.GetOrCreateAsync(cacheKey, _ =>
         {
-            var comments = await _unitOfWork.UserCommentRepository.GetAllByUserId(userId);
-            return comments;
+            cacheHit = false;
+            return repository.GetAllByUserId(userId);
         });
+
+        // A concurrent cache fill can outlive invalidation so verify visibility in the database
+        if (cacheHit)
+        {
+            var publishedIds = await repository.GetPublishedIdsByUserId(userId);
+            if (!publishedIds.ToHashSet().SetEquals(allComments!.Select(c => c.id)))
+            {
+                await InvalidateAuthorCommentsAsync(userId);
+                allComments = await repository.GetAllByUserId(userId);
+            }
+        }
         
         return allComments.Adapt<IEnumerable<UserCommentResponceDTO>>();
     }
 
     public async Task<UserInfoFromCommentResponceDTO> GetUserInfoFromCommentId(int commentId)
     {
-        var userInfoAndComment = await _unitOfWork.UserCommentRepository.GetUserInfoByCommentId(commentId);
+        var userInfoAndComment = await _unitOfWork.UserCommentRepository.GetUserInfoByCommentId(commentId)
+            ?? throw CommentNotFound(commentId);
         return userInfoAndComment.Adapt<UserInfoFromCommentResponceDTO>();
     }
 
     public async Task<UserCommentResponceDTO> GetById(int commentId)
     {
-        var comment = await _unitOfWork.UserCommentRepository.GetByIdAsync(commentId);
+        var comment = await GetPublishedCommentAsync(commentId);
         return comment.Adapt<UserCommentResponceDTO>();
     }
 
@@ -82,17 +97,22 @@ public class UserCommentService : IUserCommentService
 
     public async Task UpdateAsync(int commentId, string userId, UserCommentUpdateRequestDTO dto, CancellationToken cancellationToken = default)
     {
-        var commentToUpdate = await GetExistingCommentAsync(commentId);
+        var commentToUpdate = await GetPublishedCommentAsync(commentId);
         if (commentToUpdate.user_id != userId)
             throw new ForbiddenException("Only the author can edit this comment.");
 
         dto.Adapt(commentToUpdate);
+        commentToUpdate.is_changed = true;
         try
         {
             await _unitOfWork.BeginTransactionAsync(cancellationToken);
-            await _unitOfWork.UserCommentRepository.UpdateAsync(commentToUpdate);
             await _unitOfWork.CompleteAsync(cancellationToken);
             await _unitOfWork.CommitTransactionAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await _unitOfWork.RollbackTransactionAsync(CancellationToken.None);
+            throw CommentNotFound(commentId);
         }
         catch (Exception ex)
         {
@@ -114,9 +134,12 @@ public class UserCommentService : IUserCommentService
 
     public async Task DeleteAsync(int commentId, string userId, bool isAdmin, CancellationToken cancellationToken = default)
     {
-        var commentToDelete = await GetExistingCommentAsync(commentId);
-        if (commentToDelete.user_id != userId && !isAdmin)
-            throw new ForbiddenException("Only the author or an admin can delete this comment.");
+        var comment = await _unitOfWork.UserCommentRepository.GetByIdAsync(commentId);
+        if (comment is not null && comment.user_id != userId &&
+            (isAdmin || comment.status == CommentStatus.Published))
+            throw new ForbiddenException("Only the author can delete this comment.");
+
+        var commentToDelete = RequirePublished(comment, commentId);
 
         try
         {
@@ -124,6 +147,11 @@ public class UserCommentService : IUserCommentService
             await _unitOfWork.UserCommentRepository.DeleteAsync(commentToDelete);
             await _unitOfWork.CompleteAsync(cancellationToken);
             await _unitOfWork.CommitTransactionAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await _unitOfWork.RollbackTransactionAsync(CancellationToken.None);
+            throw CommentNotFound(commentId);
         }
         catch (Exception ex)
         {
@@ -136,7 +164,7 @@ public class UserCommentService : IUserCommentService
     
     private static string AuthorCommentsCacheKey(string authorId) => $"userComments_userId:{authorId}";
 
-    private async Task InvalidateAuthorCommentsAsync(string authorId)
+    public async Task InvalidateAuthorCommentsAsync(string authorId)
     {
         try
         {
@@ -148,14 +176,12 @@ public class UserCommentService : IUserCommentService
         }
     }
 
-    private async Task<UserComment> GetExistingCommentAsync(int commentId)
-    {
-        var comment = await _unitOfWork.UserCommentRepository.GetByIdAsync(commentId);
-        if (comment == null)
-        {
-            throw new NotFoundException($"Comment with id {commentId} not found");
-        }
+    private async Task<UserComment> GetPublishedCommentAsync(int commentId) =>
+        RequirePublished(await _unitOfWork.UserCommentRepository.GetByIdAsync(commentId), commentId);
 
-        return comment;
-    }
+    private static UserComment RequirePublished(UserComment? comment, int commentId) =>
+        comment is { status: CommentStatus.Published } ? comment : throw CommentNotFound(commentId);
+
+    private static NotFoundException CommentNotFound(int commentId) =>
+        new($"Comment with id {commentId} not found");
 }

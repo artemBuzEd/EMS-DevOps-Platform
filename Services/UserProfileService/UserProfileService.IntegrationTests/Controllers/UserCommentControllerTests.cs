@@ -4,7 +4,11 @@ using System.Net.Http.Json;
 using BLL.DTOs.Responce;
 using DAL.EntityConfig;
 using FluentAssertions;
+using Google.Protobuf;
+using Grpc.Core;
+using Grpc.Net.Client;
 using Microsoft.Extensions.DependencyInjection;
+using UserProfileApi.Protos;
 using UserProfileService.IntegrationTests.Infrastructure;
 
 namespace UserProfileService.IntegrationTests.Controllers;
@@ -12,6 +16,7 @@ namespace UserProfileService.IntegrationTests.Controllers;
 public class UserCommentControllerTests : IDisposable
 {
     private const string CommentsUrl = "/api/users/UserComment";
+    private const string ModerationUrl = "/api/users/admin/comments";
     private const string AuthorId = "1";
     private const string OtherUserId = "2";
     private readonly HttpClient _client;
@@ -63,10 +68,10 @@ public class UserCommentControllerTests : IDisposable
 
     [Theory]
     [InlineData(AuthorId, "user", HttpStatusCode.NoContent)]
-    [InlineData(OtherUserId, "admin", HttpStatusCode.NoContent)]
+    [InlineData(OtherUserId, "admin", HttpStatusCode.Forbidden)]
     [InlineData(OtherUserId, "user", HttpStatusCode.Forbidden)]
     [InlineData(null, null, HttpStatusCode.Unauthorized)]
-    public async Task DeleteComment_RequiresAuthorOrAdmin(string? subject, string? role, HttpStatusCode expectedStatus)
+    public async Task DeleteComment_RequiresAuthor(string? subject, string? role, HttpStatusCode expectedStatus)
     {
         var original = await CreateComment();
         using var request = CreateRequest(HttpMethod.Delete, original.id, subject, role);
@@ -129,7 +134,7 @@ public class UserCommentControllerTests : IDisposable
 
     [Theory]
     [InlineData(AuthorId, "user")]
-    [InlineData(OtherUserId, "admin")]
+    [InlineData(AuthorId, "admin")]
     public async Task DeleteComment_RemovesCommentFromPreviouslyReadAuthorList(string subject, string role)
     {
         var original = await CreateComment();
@@ -143,6 +148,90 @@ public class UserCommentControllerTests : IDisposable
         var after = await GetAuthorComments();
         after.Select(comment => comment.id).Should().BeEquivalentTo(
             before.Select(comment => comment.id).Where(id => id != original.id));
+    }
+
+    [Fact]
+    public async Task RejectedCommentDisappearsFromPublicListsAndReturnsAfterRestore()
+    {
+        var original = await CreateComment();
+        using var channel = GrpcChannel.ForAddress(_client.BaseAddress!,
+            new GrpcChannelOptions { HttpClient = _client });
+        var eventComments = new Method<GetEventCommentsRequest, EventCommentsResponse>(
+            MethodType.Unary, "users.UserProfile", "GetEventComments",
+            Marshallers.Create(message => message.ToByteArray(), GetEventCommentsRequest.Parser.ParseFrom),
+            Marshallers.Create(message => message.ToByteArray(), EventCommentsResponse.Parser.ParseFrom));
+
+        await AssertListed(true);
+        await Moderate(original.id, reject: true);
+        await AssertListed(false);
+        await Moderate(original.id, reject: false);
+        await AssertListed(true);
+
+        async Task AssertListed(bool visible)
+        {
+            foreach (var path in new[]
+                     {
+                         $"ByEventId/{original.event_id}", $"ByUserId/{AuthorId}",
+                         $"paginated?event_id={original.event_id}"
+                     })
+            {
+                var comments = await _client.GetFromJsonAsync<List<UserCommentResponceDTO>>($"{CommentsUrl}/{path}");
+                Assert.Equal(visible, comments!.Any(comment => comment.id == original.id));
+            }
+
+            var grpcResponse = await channel.CreateCallInvoker().AsyncUnaryCall(
+                eventComments, null, new CallOptions(), new GetEventCommentsRequest { EventId = original.event_id });
+            Assert.Equal(visible, grpcResponse.Comments.Any(comment => comment.Id == original.id));
+        }
+    }
+
+    [Fact]
+    public async Task RejectedCommentCannotBeReadEditedOrDeletedByItsAuthor()
+    {
+        var original = await CreateComment();
+        await Moderate(original.id, reject: true);
+
+        foreach (var path in new[] { $"{original.id}", $"userInfoByComment/{original.id}" })
+        {
+            using var anonymousRead = await _client.GetAsync($"{CommentsUrl}/{path}");
+            Assert.Equal(HttpStatusCode.NotFound, anonymousRead.StatusCode);
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"{CommentsUrl}/{path}");
+            Authenticate(request, AuthorId, "user");
+            using var authorRead = await _client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.NotFound, authorRead.StatusCode);
+        }
+
+        using var edit = CreateRequest(HttpMethod.Put, original.id, AuthorId, "user");
+        edit.Content = JsonContent.Create(new { comment = "Should not change", rating = 5 });
+        using var editResponse = await _client.SendAsync(edit);
+        Assert.Equal(HttpStatusCode.NotFound, editResponse.StatusCode);
+
+        using var delete = CreateRequest(HttpMethod.Delete, original.id, AuthorId, "user");
+        using var deleteResponse = await _client.SendAsync(delete);
+        Assert.Equal(HttpStatusCode.NotFound, deleteResponse.StatusCode);
+
+        using var adminDelete = CreateRequest(HttpMethod.Delete, original.id, OtherUserId, "admin");
+        using var adminDeleteResponse = await _client.SendAsync(adminDelete);
+        Assert.Equal(HttpStatusCode.Forbidden, adminDeleteResponse.StatusCode);
+
+        await Moderate(original.id, reject: false);
+        var restored = await _client.GetFromJsonAsync<UserCommentResponceDTO>($"{CommentsUrl}/{original.id}");
+        restored.Should().BeEquivalentTo(original);
+        using var authorInfo = await _client.GetAsync($"{CommentsUrl}/userInfoByComment/{original.id}");
+        Assert.Equal(HttpStatusCode.OK, authorInfo.StatusCode);
+    }
+
+    private async Task Moderate(int id, bool reject)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post,
+            reject ? $"{ModerationUrl}/reject" : $"{ModerationUrl}/{id}/restore");
+        Authenticate(request, TestAuthHandler.DefaultSub, "admin");
+        if (reject)
+            request.Content = JsonContent.Create(new { ids = new[] { id }, reasonCode = "spam" });
+
+        using var response = await _client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     private async Task<List<UserCommentResponceDTO>> GetAuthorComments()

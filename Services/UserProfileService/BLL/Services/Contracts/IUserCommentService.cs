@@ -15,4 +15,5 @@ public interface IUserCommentService
     Task UpdateAsync(int commentId, string userId, UserCommentUpdateRequestDTO dto, CancellationToken cancellationToken = default);
     Task<PagedList<UserCommentResponceDTO>> GetAllPaginated(UserCommentParameters parameters);
     Task DeleteAsync(int commentId, string userId, bool isAdmin, CancellationToken cancellationToken = default);
+    Task InvalidateAuthorCommentsAsync(string authorId);
 }

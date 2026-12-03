@@ -7,10 +7,13 @@ namespace DAL.Repositories.Contracts;
 
 public interface IUserCommentRepository : IGenericRepository<UserComment>
 {
-    Task<IEnumerable<UserComment?>> GetAllByEventId(string id);
-    Task<IEnumerable<UserComment?>> GetAllByUserId(string id);
+    Task<IEnumerable<UserComment>> GetAllByEventId(string id);
+    Task<IEnumerable<UserComment>> GetAllByUserId(string id);
+    Task<int[]> GetPublishedIdsByUserId(string id);
 
     Task<UserInfoAndComment?> GetUserInfoByCommentId(int id);
     Task<PagedList<UserComment>> GetAllPaginatedAsync(UserCommentParameters parameters, ISortHelper<UserComment> sortHelper);
     Task<PagedList<UserComment>> GetForAdminAsync(AdminCommentParameters parameters, CancellationToken cancellationToken);
+    Task<bool> SetModerationDecisionAsync(int id, CommentStatus from, CommentStatus to,
+        string actorId, DateTime decidedAt, string? reasonCode, string? note, CancellationToken cancellationToken);
 }

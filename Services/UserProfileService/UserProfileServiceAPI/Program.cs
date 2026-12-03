@@ -1,6 +1,7 @@
 using BLL.DTOs.Request.UserComment;
 using BLL.DTOs.Request.UserEventCalendar;
 using BLL.DTOs.Request.UserProfile;
+using BLL.DTOs.Validation;
 using BLL.DTOs.Validation.CreateValidation;
 using BLL.DTOs.Validation.UpdateValidation;
 using BLL.Mapping;
@@ -99,6 +100,7 @@ builder.Services.AddFluentValidationClientsideAdapters();
 builder.Services.AddScoped<IValidator<UserCommentCreateRequestDTO>, UserCommentCreateValidation>();
 builder.Services.AddScoped<IValidator<UserProfileCreateRequestDTO>, UserProfileCreateValidation>();
 builder.Services.AddScoped<IValidator<UserEventCalendarCreateRequestDTO>, UserEventCalendarCreateValidation>();
+builder.Services.AddScoped<IValidator<RejectCommentsRequest>, RejectCommentsValidation>();
 //Update Validators
 builder.Services.AddScoped<IValidator<UserCommentUpdateRequestDTO>, UserCommentUpdateValidation>();
 builder.Services.AddScoped<IValidator<UserProfileUpdateRequestDTO>, UserProfileUpdateValidation>();

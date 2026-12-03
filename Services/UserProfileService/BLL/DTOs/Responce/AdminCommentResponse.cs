@@ -8,4 +8,5 @@ public sealed record AdminCommentResponse(
     string EventId,
     string Text,
     int Rating,
-    DateTime AddedAt);
+    DateTime AddedAt,
+    string Status);
