@@ -1,19 +1,28 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { Suspense } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { StarRating } from "@/components/StarRating";
 import { inputClass, labelClass } from "@/components/events/create/formStyles";
-import { ApiError, getAdminComments } from "@/lib/api";
+import { ApiError, getAdminComments, rejectComment, restoreComment } from "@/lib/api";
 import { formatShortDate, shortUserLabel } from "@/lib/format";
-import type { AdminComment, PagedResult } from "@/lib/types";
+import type { AdminComment, CommentModerationResult, PagedResult } from "@/lib/types";
 import { useResource } from "@/lib/useResource";
 
 const PATH = "/admin/comments";
 // The URL uses the same names as the API's query parameters.
-const FILTERS = ["search", "eventId", "authorId", "rating", "from", "to"] as const;
+const FILTERS = ["search", "eventId", "authorId", "status", "rating", "from", "to"] as const;
+
+const rejectReasons = [
+  { value: "spam", label: "Spam" },
+  { value: "toxic", label: "Toxic" },
+  { value: "harassment", label: "Harassment" },
+  { value: "off-topic", label: "Off-topic" },
+  { value: "other", label: "Other" },
+];
 
 const secondaryButton =
   "rounded border border-white/15 px-3 py-1.5 text-sm text-primary hover:border-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo";
@@ -47,6 +56,14 @@ function Loading() {
 
 function Comments() {
   const searchParams = useSearchParams();
+  const [rejectingId, setRejectingId] = useState<number | null>(null);
+  const [restoringId, setRestoringId] = useState<number | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
+  const feedbackRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (feedback && rejectingId === null && restoringId === null) feedbackRef.current?.focus();
+  }, [feedback, rejectingId, restoringId]);
 
   const query = new URLSearchParams();
   for (const key of FILTERS) {
@@ -73,10 +90,63 @@ function Comments() {
     return hrefFor(next);
   }
 
+  function showResult(result: CommentModerationResult, action: "Reject" | "Restore") {
+    if (result.changed.length) {
+      setFeedback({ text: action === "Reject" ? "Comment rejected." : "Comment restored." });
+    } else if (result.skipped.length) {
+      setFeedback({
+        text: action === "Reject" ? "This comment was already rejected." : "This comment is already published.",
+      });
+    } else {
+      setFeedback({ text: "This comment no longer exists." });
+    }
+    comments.retry();
+  }
+
+  function errorMessage(error: unknown, action: "reject" | "restore") {
+    if (error instanceof ApiError && error.status === 403) return "You’re not authorized to moderate comments.";
+    if (error instanceof ApiError && error.status === 400 && action === "reject") {
+      return "Check the reason and try again.";
+    }
+    return `Couldn’t ${action} this comment. Try again.`;
+  }
+
+  async function reject(id: number, choice: string, note: string) {
+    try {
+      showResult(await rejectComment(id, choice, note), "Reject");
+    } catch (error) {
+      throw new Error(errorMessage(error, "reject"));
+    }
+  }
+
+  async function restore(id: number) {
+    if (!window.confirm("Restore this comment? It will be visible to everyone again.")) return;
+    setRestoringId(id);
+    setFeedback(undefined);
+    try {
+      showResult(await restoreComment(id), "Restore");
+    } catch (error) {
+      setFeedback({ text: errorMessage(error, "restore"), error: true });
+    } finally {
+      setRestoringId(null);
+    }
+  }
+
   return (
     <>
       {/* Remounting on a filter change keeps the fields in step with back/forward and row links. */}
       <Filters key={filterKey} values={searchParams} />
+
+      {feedback && (
+        <p
+          ref={feedbackRef}
+          role={feedback.error ? "alert" : "status"}
+          tabIndex={-1}
+          className={`mt-4 text-sm ${feedback.error ? "text-error" : "text-on-surface"}`}
+        >
+          {feedback.text}
+        </p>
+      )}
 
       {comments.status === "loading" && <Loading />}
 
@@ -99,7 +169,33 @@ function Comments() {
       )}
 
       {comments.status === "ready" && (
-        <Results data={comments.data} filtered={filterKey !== ""} filterHref={filterHref} pageHref={pageHref} />
+        <Results
+          data={comments.data}
+          filtered={filterKey !== ""}
+          filterHref={filterHref}
+          pageHref={pageHref}
+          restoringId={restoringId}
+          onReject={(id) => { setFeedback(undefined); setRejectingId(id); }}
+          onRestore={restore}
+        />
+      )}
+
+      {rejectingId !== null && (
+        <ConfirmDialog
+          title="Reject comment"
+          description="The comment will be hidden from public view. You can restore it later."
+          confirmLabel="Reject comment"
+          pendingLabel="Rejecting…"
+          reason={{
+            kind: "choice",
+            label: "Reason",
+            options: rejectReasons,
+            noteFor: "other",
+            noteLabel: "Explain the other reason",
+          }}
+          onClose={() => setRejectingId(null)}
+          onConfirm={({ choice, text }) => reject(rejectingId, choice, text)}
+        />
       )}
     </>
   );
@@ -110,11 +206,17 @@ function Results({
   filtered,
   filterHref,
   pageHref,
+  restoringId,
+  onReject,
+  onRestore,
 }: {
   data: PagedResult<AdminComment>;
   filtered: boolean;
   filterHref: (key: Filter, value: string) => string;
   pageHref: (target: number) => string;
+  restoringId: number | null;
+  onReject: (id: number) => void;
+  onRestore: (id: number) => void;
 }) {
   if (totalCount === 0) {
     return (
@@ -139,7 +241,14 @@ function Results({
         <>
           <ul className="mt-3 grid gap-3">
             {items.map((comment) => (
-              <CommentRow key={comment.id} comment={comment} filterHref={filterHref} />
+              <CommentRow
+                key={comment.id}
+                comment={comment}
+                filterHref={filterHref}
+                restoringId={restoringId}
+                onReject={onReject}
+                onRestore={onRestore}
+              />
             ))}
           </ul>
           <nav aria-label="Comment pages" className="mt-6 flex flex-wrap items-center justify-between gap-3">
@@ -197,6 +306,19 @@ function Filters({ values }: { values: { get(name: string): string | null } }) {
         {field("eventId", "Event ID", "text")}
         {field("authorId", "Author ID", "text")}
         <div className="min-w-0">
+          <label htmlFor="filter-status" className={labelClass}>Status</label>
+          <select
+            id="filter-status"
+            name="status"
+            defaultValue={values.get("status") ?? ""}
+            className={`${inputClass(false)} [color-scheme:dark]`}
+          >
+            <option value="">Any status</option>
+            <option value="Published">Published</option>
+            <option value="Rejected">Rejected</option>
+          </select>
+        </div>
+        <div className="min-w-0">
           <label htmlFor="filter-rating" className={labelClass}>Rating</label>
           <select
             id="filter-rating"
@@ -233,9 +355,15 @@ function Filters({ values }: { values: { get(name: string): string | null } }) {
 function CommentRow({
   comment,
   filterHref,
+  restoringId,
+  onReject,
+  onRestore,
 }: {
   comment: AdminComment;
   filterHref: (key: Filter, value: string) => string;
+  restoringId: number | null;
+  onReject: (id: number) => void;
+  onRestore: (id: number) => void;
 }) {
   const author =
     `${comment.authorFirstName} ${comment.authorLastName}`.trim() || shortUserLabel(comment.authorId);
@@ -247,30 +375,60 @@ function CommentRow({
         : "Event title unavailable";
 
   return (
-    <li className="min-w-0 rounded-[var(--radius-card)] border border-white/[0.08] bg-surface-lowest p-5">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <Link
-          href={filterHref("authorId", comment.authorId)}
-          title="Show this author’s comments"
-          className={`${textLink} min-w-0 break-words text-sm font-medium text-primary`}
-        >
-          {author}
-        </Link>
-        <StarRating rating={comment.rating} />
+    <li className="grid min-w-0 gap-4 rounded-[var(--radius-card)] border border-white/[0.08] bg-surface-lowest p-5 sm:grid-cols-[minmax(0,1fr)_7.5rem] sm:gap-6">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <Link
+            href={filterHref("authorId", comment.authorId)}
+            title="Show this author’s comments"
+            className={`${textLink} min-w-0 break-words text-sm font-medium text-primary`}
+          >
+            {author}
+          </Link>
+          <StarRating rating={comment.rating} />
+        </div>
+        {/* Comment text is untrusted: render it as a text child only, never as HTML. */}
+        <p className="mt-3 text-sm whitespace-pre-wrap break-words text-on-surface">{comment.text}</p>
+        <div className="mt-4 flex flex-wrap justify-between gap-x-4 gap-y-2 text-xs text-on-surface-variant">
+          <Link
+            href={filterHref("eventId", comment.eventId)}
+            title="Show this event’s comments"
+            className={`${textLink} min-w-0 break-words ${comment.eventState === "Found" ? "" : "text-muted italic"}`}
+          >
+            {event}
+          </Link>
+          <time dateTime={comment.addedAt.slice(0, 10)} className="font-mono">
+            {formatShortDate(comment.addedAt)}
+          </time>
+        </div>
       </div>
-      {/* Comment text is untrusted: render it as a text child only, never as HTML. */}
-      <p className="mt-3 text-sm whitespace-pre-wrap break-words text-on-surface">{comment.text}</p>
-      <div className="mt-4 flex flex-wrap justify-between gap-x-4 gap-y-2 text-xs text-on-surface-variant">
-        <Link
-          href={filterHref("eventId", comment.eventId)}
-          title="Show this event’s comments"
-          className={`${textLink} min-w-0 break-words ${comment.eventState === "Found" ? "" : "text-muted italic"}`}
-        >
-          {event}
-        </Link>
-        <time dateTime={comment.addedAt.slice(0, 10)} className="font-mono">
-          {formatShortDate(comment.addedAt)}
-        </time>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3 sm:flex-col sm:items-start sm:justify-start sm:border-t-0 sm:border-l sm:pt-0 sm:pl-4">
+        <div>
+          <span className="block text-xs text-on-surface-variant">Status</span>
+          <span className={`text-sm font-medium ${comment.status === "Rejected" ? "text-error" : "text-on-surface"}`}>
+            {comment.status}
+          </span>
+        </div>
+        {comment.status === "Published" && (
+          <button
+            type="button"
+            onClick={() => onReject(comment.id)}
+            disabled={restoringId !== null}
+            className={`${secondaryButton} text-error disabled:opacity-50`}
+          >
+            Reject
+          </button>
+        )}
+        {comment.status === "Rejected" && (
+          <button
+            type="button"
+            onClick={() => onRestore(comment.id)}
+            disabled={restoringId !== null}
+            className={`${secondaryButton} disabled:opacity-50`}
+          >
+            {restoringId === comment.id ? "Restoring…" : "Restore"}
+          </button>
+        )}
       </div>
     </li>
   );

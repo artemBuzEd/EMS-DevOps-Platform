@@ -179,6 +179,14 @@ export interface AdminOverview {
   commentsLast7Days: number | null;
 }
 
+export type CommentStatus = "Published" | "Rejected";
+
+export interface CommentModerationResult {
+  changed: number[];
+  skipped: number[];
+  notFound: number[];
+}
+
 // GET /api/aggregator/admin/comments -> PagedResult<AdminComment>
 export interface AdminComment {
   id: number;
@@ -189,6 +197,7 @@ export interface AdminComment {
   text: string;
   rating: number;
   addedAt: string; // ISO 8601, date only
+  status: CommentStatus;
   eventTitle: string | null;
   // "Unknown" means the event couldn't be checked, which isn't the same as deleted.
   eventState: "Found" | "Deleted" | "Unknown";

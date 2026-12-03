@@ -2,6 +2,7 @@ import type {
   AdminComment,
   AdminOverview,
   Comment,
+  CommentModerationResult,
   CreateEventCalendarRequest,
   CreateEventRequest,
   EventAttendee,
@@ -177,18 +178,15 @@ export function getEventsByDateRange(
 // the user from the access token (`sub`), so no id is sent from here. Cached
 // for the lifetime of the tab so navigating away and back doesn't re-hit the
 // aggregator — a single value since there's only ever the current user.
-let dashboardCache: UserDashboardResponse | undefined;
-
 // Primary call: profile + joined-event calendars + comment activity. Goes
 // through authedFetch, which attaches the bearer token, refreshes it before
 // expiry, and retries once on a 401.
 export async function getUserDashboard(
   signal?: AbortSignal,
 ): Promise<UserDashboardResponse> {
-  if (dashboardCache) return dashboardCache;
-
   const res = await authedFetch(`${BASE_URL}/api/aggregator/user-dashboard`, {
     signal,
+    cache: "no-store",
     headers: { Accept: "application/json" },
   });
   if (!res.ok) {
@@ -197,9 +195,7 @@ export async function getUserDashboard(
       `GET user-dashboard failed (${res.status})`,
     );
   }
-  const data = (await res.json()) as UserDashboardResponse;
-  dashboardCache = data;
-  return data;
+  return (await res.json()) as UserDashboardResponse;
 }
 
 export async function getAdminOverview(signal?: AbortSignal): Promise<AdminOverview> {
@@ -228,6 +224,26 @@ export async function getAdminComments(
     throw new ApiError(res.status, `GET admin comments failed (${res.status})`);
   }
   return (await res.json()) as PagedResult<AdminComment>;
+}
+
+export function rejectComment(id: number, reasonCode: string, note: string) {
+  return moderateComment("reject", { ids: [id], reasonCode, note: note || null });
+}
+
+export function restoreComment(id: number) {
+  return moderateComment(`${id}/restore`);
+}
+
+async function moderateComment(path: string, body?: object): Promise<CommentModerationResult> {
+  const res = await authedFetch(`${BASE_URL}/api/users/admin/comments/${path}`, {
+    method: "POST",
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, `Comment moderation failed (${res.status})`);
+  }
+  return (await res.json()) as CommentModerationResult;
 }
 
 // ── Edit Profile (/settings/profile) ─────────────────────────────────────────
