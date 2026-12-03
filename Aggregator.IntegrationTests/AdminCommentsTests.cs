@@ -84,7 +84,7 @@ public class AdminCommentsTests
     {
         using var factory = new CustomWebApplicationFactory
         {
-            SendDownstreamAsync = (_, _) => Task.FromResult(CommentPage(LiveEventId, DeletedEventId))
+            SendDownstreamAsync = (_, _) => Task.FromResult(CommentPage(LiveEventId, DeletedEventId, "malformed"))
         };
         SetupTitles(factory, _ => Task.FromException<GetEventsByIdsResponse>(
             new RpcException(new Status(StatusCode.Unavailable, "EventCatalog is down"))));
@@ -93,8 +93,10 @@ public class AdminCommentsTests
         var page = await client.GetFromJsonAsync<JsonElement>(CommentsPath);
 
         var items = page.GetProperty("items").EnumerateArray().ToArray();
-        Assert.Equal(2, items.Length);
-        Assert.All(items, item => AssertEvent(item, null, "Unknown"));
+        Assert.Equal(3, items.Length);
+        AssertEvent(items[0], null, "Unknown");
+        AssertEvent(items[1], null, "Unknown");
+        AssertEvent(items[2], null, "Deleted");
         Assert.Equal(7, page.GetProperty("totalCount").GetInt32());
     }
 
@@ -105,7 +107,6 @@ public class AdminCommentsTests
         {
             SendDownstreamAsync = (_, _) => Task.FromResult(CommentPage("not-an-event-id", LiveEventId))
         };
-        // EventCatalog fails the whole batch if any id is not a 24-digit hex string.
         string[]? requestedIds = null;
         SetupTitles(factory, request =>
         {
@@ -118,7 +119,7 @@ public class AdminCommentsTests
 
         Assert.Equal(new[] { LiveEventId }, requestedIds);
         var items = page.GetProperty("items").EnumerateArray().ToArray();
-        AssertEvent(items[0], null, "Unknown");
+        AssertEvent(items[0], null, "Deleted");
         AssertEvent(items[1], "Jazz Night", "Found");
     }
 

@@ -73,14 +73,15 @@ public class AdminCommentsController(
         }
     }
 
-    // EventCatalog fails a whole batch over one malformed id, and a comment's event id is client-supplied.
     private static bool IsEventId(string id) => id.Length == 24 && id.All(char.IsAsciiHexDigit);
 
     private static AdminCommentRow ToRow(Comment comment, Dictionary<string, string>? titles)
     {
         string? title = null;
         var state = EventState.Unknown;
-        if (titles is not null && IsEventId(comment.EventId))
+        if (!IsEventId(comment.EventId))
+            state = EventState.Deleted;
+        else if (titles is not null)
             state = titles.TryGetValue(comment.EventId, out title) ? EventState.Found : EventState.Deleted;
 
         return new AdminCommentRow(comment.Id, comment.AuthorId, comment.AuthorFirstName, comment.AuthorLastName,

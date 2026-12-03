@@ -65,8 +65,11 @@ public class InMemoryEventRepository : IEventRepository
     public Task<PagedResult<Event>> GetPagedEventsAsync(int page, int pageSize, string? categoryName) =>
         Task.FromResult(new PagedResult<Event>(_store.Values.ToList(), _store.Count, page, pageSize));
 
-    public Task<IEnumerable<Event>> GetByIdsAsync(IEnumerable<string> ids) =>
-        Task.FromResult<IEnumerable<Event>>(_store.Values.Where(e => ids.Contains(e.Id)));
+    public Task<IEnumerable<Event>> GetByIdsAsync(IEnumerable<string> ids)
+    {
+        var parsedIds = ids.Select(id => ObjectId.Parse(id).ToString()).ToHashSet();
+        return Task.FromResult<IEnumerable<Event>>(_store.Values.Where(e => parsedIds.Contains(e.Id)));
+    }
 
     public Task<IEnumerable<string>> GetDistinctCategoryNamesAsync() =>
         Task.FromResult<IEnumerable<string>>(

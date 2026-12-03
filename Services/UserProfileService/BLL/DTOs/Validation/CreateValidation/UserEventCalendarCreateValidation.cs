@@ -10,7 +10,7 @@ public class UserEventCalendarCreateValidation : AbstractValidator<UserEventCale
 {
     public UserEventCalendarCreateValidation()
     {
-        RuleFor(u => u.event_id).NotNull().NotEmpty().WithMessage("event id cannot be empty or null");
+        RuleFor(u => u.event_id).Must(EventIdValidation.IsValid).WithMessage("event id must be a 24-character hexadecimal ObjectId");
         RuleFor(u => u.status).IsEnumName(typeof(CalendarStatus), true).NotEmpty()
             .WithMessage("status cannot be empty or null, also might violate constraint rule");
     }

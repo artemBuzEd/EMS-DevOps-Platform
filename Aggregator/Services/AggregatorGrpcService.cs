@@ -84,7 +84,7 @@ public class AggregatorGrpcService
         request.EventIds.AddRange(distinctIds);
         
         var response = await _eventClient.GetEventsByIdsAsync(request);
-        return response.Events.ToDictionary(e => e.Id, e => e);
+        return response.Events.ToDictionary(e => e.Id, e => e, StringComparer.OrdinalIgnoreCase);
     }
 
     public async Task<EventDetailsResponse> GetEventDetailsAsync(string eventId)

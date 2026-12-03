@@ -1,6 +1,7 @@
 using Application.DTOs;
 using Domain.Interfaces;
 using Mapster;
+using MongoDB.Bson;
 using MediatR;
 
 namespace Application.Events.Queries.GetEventsByIdsQuery;
@@ -16,7 +17,7 @@ public class GetEventsByIdsQueryHandler : IRequestHandler<GetEventsByIdsQuery, I
 
     public async Task<IEnumerable<EventDto>> Handle(GetEventsByIdsQuery request, CancellationToken cancellationToken)
     {
-        var ids = request.Ids?.ToList() ?? new List<string>();
+        var ids = request.Ids?.Where(id => ObjectId.TryParse(id, out _)).ToList() ?? new List<string>();
         if (ids.Count == 0)
             return Enumerable.Empty<EventDto>();
 

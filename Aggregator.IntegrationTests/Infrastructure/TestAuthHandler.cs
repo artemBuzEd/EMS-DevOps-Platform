@@ -24,7 +24,7 @@ public sealed class TestAuthHandler(
         if (role is null)
             return Task.FromResult(AuthenticateResult.NoResult());
 
-        var identity = new ClaimsIdentity(new[] { new Claim(ClaimTypes.Role, role) }, SchemeName);
+        var identity = new ClaimsIdentity(new[] { new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.NameIdentifier, "test-user") }, SchemeName);
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));
     }
 }

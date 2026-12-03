@@ -29,6 +29,9 @@ public class EventRepository : IEventRepository
 
     public async Task<Event?> GetByIdAsync(string id)
     {
+        if (!ObjectId.TryParse(id, out _))
+            return null;
+
         return await _context.Events.Find(e => e.Id == id).FirstOrDefaultAsync();
     }
 
@@ -166,7 +169,7 @@ public class EventRepository : IEventRepository
 
     public async Task<IEnumerable<Event>> GetByIdsAsync(IEnumerable<string> ids)
     {
-        var idList = ids.ToList();
+        var idList = ids.Where(id => ObjectId.TryParse(id, out _)).ToList();
         if (idList.Count == 0)
             return Enumerable.Empty<Event>();
 

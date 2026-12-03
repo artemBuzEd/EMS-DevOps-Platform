@@ -157,7 +157,7 @@ public class UserCommentControllerTests : IDisposable
         Authenticate(request, AuthorId, "user");
         request.Content = JsonContent.Create(new
         {
-            event_id = Guid.NewGuid().ToString(),
+            event_id = Guid.NewGuid().ToString("N")[..24],
             comment = "Original comment",
             rating = 3
         });

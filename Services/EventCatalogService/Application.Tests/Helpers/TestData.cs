@@ -21,7 +21,7 @@ public static class TestData
 
     public static Event CreateEvent()
     {
-        return new Event(
+        var entity = new Event(
             "Test",
             "Description",
             new EventDateRange(DateTime.UtcNow, DateTime.UtcNow.AddDays(1)),
@@ -31,5 +31,7 @@ public static class TestData
             "venue",
             50
         );
+        typeof(Domain.BaseEntity).GetProperty("Id")!.SetValue(entity, MongoDB.Bson.ObjectId.GenerateNewId().ToString());
+        return entity;
     }
 }

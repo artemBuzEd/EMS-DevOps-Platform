@@ -26,7 +26,7 @@ public class GetEventsByIdsQueryHandlerTests
         var ids = new List<string> { event1.Id, event2.Id };
 
         _repoMock
-            .Setup(r => r.GetByIdsAsync(ids))
+            .Setup(r => r.GetByIdsAsync(It.Is<IEnumerable<string>>(values => values.SequenceEqual(ids))))
             .ReturnsAsync(new List<Event> { event1, event2 });
 
         var query = new GetEventsByIdsQuery(ids);
@@ -51,10 +51,10 @@ public class GetEventsByIdsQueryHandlerTests
     public async Task Handle_SomeIdsMissing_ReturnsOnlyFoundEvents()
     {
         var existingEvent = TestData.CreateEvent();
-        var ids = new List<string> { existingEvent.Id, "nonexistent-id" };
+        var ids = new List<string> { existingEvent.Id, "650000000000000000000002" };
 
         _repoMock
-            .Setup(r => r.GetByIdsAsync(ids))
+            .Setup(r => r.GetByIdsAsync(It.Is<IEnumerable<string>>(values => values.SequenceEqual(ids))))
             .ReturnsAsync(new List<Event> { existingEvent });
 
         var query = new GetEventsByIdsQuery(ids);
