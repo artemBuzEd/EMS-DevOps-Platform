@@ -44,8 +44,7 @@ public class DataSeeder
     {
         var context = serviceProvider.GetRequiredService<UserProfileDbContext>();
 
-        await context.Database.EnsureCreatedAsync();
-
+        // The schema is created by migrations before this runs; the seeder only adds data.
         if (context.UserProfiles.Any())
             return;
 

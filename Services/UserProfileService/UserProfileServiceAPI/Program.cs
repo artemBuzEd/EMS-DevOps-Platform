@@ -111,19 +111,13 @@ builder.Services.AddLocalFileStorage(builder.Configuration);
 var app = builder.Build();
 if (!app.Environment.IsEnvironment("Testing"))
 {
+    // The schema comes from migrations only. A failure here must stop the service: running
+    // against a missing or mismatched schema would fail later, on the first request.
     using (var serviceScope = app.Services.CreateScope())
     {
-        var services = serviceScope.ServiceProvider;
-        try
-        {
-            var context = services.GetRequiredService<UserProfileDbContext>();
-            await context.Database.MigrateAsync();
-            Console.WriteLine("Successfully applied database migrations");
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine("ERROR: Could not apply migrations: " + ex.Message);
-        }
+        var context = serviceScope.ServiceProvider.GetRequiredService<UserProfileDbContext>();
+        await context.Database.MigrateAsync();
+        Console.WriteLine("Successfully applied database migrations");
     }
 
     using (var serviceScope = app.Services.CreateScope())
