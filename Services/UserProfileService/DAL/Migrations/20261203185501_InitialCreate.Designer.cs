@@ -12,15 +12,15 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace DAL.Migrations
 {
     [DbContext(typeof(UserProfileDbContext))]
-    [Migration("20250927125521_v_1.0InitialCreate")]
-    partial class v_10InitialCreate
+    [Migration("20261203185501_InitialCreate")]
+    partial class InitialCreate
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.9")
+                .HasAnnotation("ProductVersion", "9.0.10")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -33,9 +33,6 @@ namespace DAL.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("id"));
 
-                    b.Property<string>("UserProfileuser_id")
-                        .HasColumnType("text");
-
                     b.Property<DateTime>("added_at")
                         .HasColumnType("DATE");
 
@@ -44,8 +41,9 @@ namespace DAL.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
-                    b.Property<int>("event_id")
-                        .HasColumnType("integer");
+                    b.Property<string>("event_id")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.Property<bool>("is_changed")
                         .ValueGeneratedOnAdd()
@@ -61,7 +59,9 @@ namespace DAL.Migrations
 
                     b.HasKey("id");
 
-                    b.HasIndex("UserProfileuser_id");
+                    b.HasIndex("event_id");
+
+                    b.HasIndex("user_id");
 
                     b.ToTable("UserComment", null, t =>
                         {
@@ -71,22 +71,20 @@ namespace DAL.Migrations
 
             modelBuilder.Entity("DAL.Entities.UserEventCalendar", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<int>("id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer");
 
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("UserProfileuser_id")
-                        .HasColumnType("text");
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("id"));
 
                     b.Property<DateTime>("added_at")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("DATE")
                         .HasDefaultValueSql("CURRENT_DATE");
 
-                    b.Property<int>("event_id")
-                        .HasColumnType("integer");
+                    b.Property<string>("event_id")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.Property<int?>("registration_id")
                         .HasColumnType("integer");
@@ -101,9 +99,7 @@ namespace DAL.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
-                    b.HasKey("Id");
-
-                    b.HasIndex("UserProfileuser_id");
+                    b.HasKey("id");
 
                     b.HasIndex("user_id");
 
@@ -117,6 +113,10 @@ namespace DAL.Migrations
                 {
                     b.Property<string>("user_id")
                         .HasColumnType("text");
+
+                    b.Property<string>("avatar_url")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<string>("bio")
                         .IsRequired()
@@ -150,16 +150,24 @@ namespace DAL.Migrations
 
             modelBuilder.Entity("DAL.Entities.UserComment", b =>
                 {
-                    b.HasOne("DAL.Entities.UserProfile", null)
+                    b.HasOne("DAL.Entities.UserProfile", "user")
                         .WithMany("Comments")
-                        .HasForeignKey("UserProfileuser_id");
+                        .HasForeignKey("user_id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("user");
                 });
 
             modelBuilder.Entity("DAL.Entities.UserEventCalendar", b =>
                 {
-                    b.HasOne("DAL.Entities.UserProfile", null)
+                    b.HasOne("DAL.Entities.UserProfile", "user")
                         .WithMany("EventCalendar")
-                        .HasForeignKey("UserProfileuser_id");
+                        .HasForeignKey("user_id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("user");
                 });
 
             modelBuilder.Entity("DAL.Entities.UserProfile", b =>

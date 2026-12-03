@@ -17,7 +17,7 @@ namespace DAL.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.9")
+                .HasAnnotation("ProductVersion", "9.0.10")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -38,8 +38,9 @@ namespace DAL.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
-                    b.Property<int>("event_id")
-                        .HasColumnType("integer");
+                    b.Property<string>("event_id")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.Property<bool>("is_changed")
                         .ValueGeneratedOnAdd()
@@ -78,8 +79,9 @@ namespace DAL.Migrations
                         .HasColumnType("DATE")
                         .HasDefaultValueSql("CURRENT_DATE");
 
-                    b.Property<int>("event_id")
-                        .HasColumnType("integer");
+                    b.Property<string>("event_id")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.Property<int?>("registration_id")
                         .HasColumnType("integer");
