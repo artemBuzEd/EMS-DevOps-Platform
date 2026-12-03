@@ -20,6 +20,7 @@ public sealed record AdminCommentRow(
     string Text,
     int Rating,
     DateTime AddedAt,
+    string Status,
     string? EventTitle,
     EventState EventState);
 

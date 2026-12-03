@@ -77,6 +77,30 @@ public class AdminCommentsTests
         Assert.Equal("<b>Comment 1</b>", items[0].GetProperty("text").GetString());
         Assert.Equal(4, items[0].GetProperty("rating").GetInt32());
         Assert.Equal(new DateTime(2026, 3, 2), items[0].GetProperty("addedAt").GetDateTime());
+        Assert.Equal("Published", items[0].GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task RejectedStatusFilterAndRowsArePreserved()
+    {
+        const string query = "?status=Rejected&pageSize=1";
+        using var factory = new CustomWebApplicationFactory
+        {
+            SendDownstreamAsync = (request, _) =>
+            {
+                Assert.Equal("/api/users/admin/comments" + query, request.RequestUri!.PathAndQuery);
+                return Task.FromResult(CommentPageWithStatus("Rejected", LiveEventId));
+            }
+        };
+        SetupTitles(factory, _ => Task.FromResult(Titles((LiveEventId, "Jazz Night"))));
+        using var client = AdminClient(factory);
+
+        var page = await client.GetFromJsonAsync<JsonElement>(CommentsPath + query);
+
+        Assert.Equal(7, page.GetProperty("totalCount").GetInt32());
+        var item = Assert.Single(page.GetProperty("items").EnumerateArray());
+        Assert.Equal("Rejected", item.GetProperty("status").GetString());
+        AssertEvent(item, "Jazz Night", "Found");
     }
 
     [Fact]
@@ -169,7 +193,10 @@ public class AdminCommentsTests
         return client;
     }
 
-    private static HttpResponseMessage CommentPage(params string[] eventIds) => new(HttpStatusCode.OK)
+    private static HttpResponseMessage CommentPage(params string[] eventIds) =>
+        CommentPageWithStatus("Published", eventIds);
+
+    private static HttpResponseMessage CommentPageWithStatus(string status, params string[] eventIds) => new(HttpStatusCode.OK)
     {
         Content = JsonContent.Create(new
         {
@@ -182,7 +209,8 @@ public class AdminCommentsTests
                 eventId,
                 text = $"<b>Comment {index + 1}</b>",
                 rating = 4,
-                addedAt = new DateTime(2026, 3, 2)
+                addedAt = new DateTime(2026, 3, 2),
+                status
             }),
             totalCount = eventIds.Length == 0 ? 0 : 7,
             page = 2,
