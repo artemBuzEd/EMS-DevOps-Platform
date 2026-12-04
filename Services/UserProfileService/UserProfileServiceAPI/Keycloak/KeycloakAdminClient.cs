@@ -33,17 +33,58 @@ public sealed class KeycloakAdminClient(
     public async Task<IReadOnlyCollection<string>> GetRealmRolesAsync(
         string userId, CancellationToken cancellationToken)
     {
-        var path = $"{UserPath(userId)}/role-mappings/realm/composite";
-        using var response = await SendAuthorizedAsync(HttpMethod.Get, path, null, cancellationToken);
-        if (response.StatusCode == HttpStatusCode.NotFound)
-            throw UserNotFound(userId);
-
-        EnsureSuccess(response);
-        var roles = await ReadAsync<JsonArray>(response, cancellationToken);
+        var roles = await ReadRealmMappingsAsync(userId, "/composite", cancellationToken);
         return roles
             .Select(role => role?["name"]?.GetValue<string>())
             .OfType<string>()
             .ToArray();
+    }
+
+    public async Task GrantOrganizerAsync(string userId, CancellationToken cancellationToken)
+    {
+        var available = await ReadRealmMappingsAsync(userId, "/available", cancellationToken);
+        if (FindOrganizer(available) is { } role)
+        {
+            await WriteRealmMappingAsync(userId, HttpMethod.Post, role, cancellationToken);
+            return;
+        }
+
+        var direct = await ReadRealmMappingsAsync(userId, "", cancellationToken);
+        if (FindOrganizer(direct) is null)
+            throw new KeycloakAdminException("Keycloak did not make the organizer role available to grant.");
+    }
+
+    public async Task RevokeOrganizerAsync(string userId, CancellationToken cancellationToken)
+    {
+        var direct = await ReadRealmMappingsAsync(userId, "", cancellationToken);
+        if (FindOrganizer(direct) is { } role)
+            await WriteRealmMappingAsync(userId, HttpMethod.Delete, role, cancellationToken);
+    }
+
+    private static JsonNode? FindOrganizer(JsonArray roles) =>
+        roles.FirstOrDefault(role => role?["name"]?.GetValue<string>() == IKeycloakAdminClient.OrganizerRole);
+
+    private async Task<JsonArray> ReadRealmMappingsAsync(string userId, string suffix, CancellationToken cancellationToken)
+    {
+        var path = $"{UserPath(userId)}/role-mappings/realm{suffix}";
+        using var response = await SendAuthorizedAsync(HttpMethod.Get, path, null, cancellationToken);
+        EnsureUserRequestSucceeded(response, userId);
+        return await ReadAsync<JsonArray>(response, cancellationToken);
+    }
+
+    private async Task WriteRealmMappingAsync(
+        string userId, HttpMethod method, JsonNode role, CancellationToken cancellationToken)
+    {
+        var path = $"{UserPath(userId)}/role-mappings/realm";
+        using var response = await SendAuthorizedAsync(method, path, new JsonArray(role.DeepClone()), cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            if (await GetUserAsync(userId, cancellationToken) is null)
+                throw UserNotFound(userId);
+
+            throw new KeycloakAdminException("Keycloak could not find the organizer role during the update. Retry the action.");
+        }
+        EnsureSuccess(response);
     }
 
     public async Task SetUserEnabledAsync(string userId, bool enabled, CancellationToken cancellationToken)
@@ -55,10 +96,7 @@ public sealed class KeycloakAdminClient(
 
         user["enabled"] = enabled;
         using var write = await SendAuthorizedAsync(HttpMethod.Put, UserPath(userId), user, cancellationToken);
-        if (write.StatusCode == HttpStatusCode.NotFound)
-            throw UserNotFound(userId);
-
-        EnsureSuccess(write);
+        EnsureUserRequestSucceeded(write, userId);
     }
 
     private async Task<JsonObject?> GetUserAsync(string userId, CancellationToken cancellationToken)
@@ -162,6 +200,14 @@ public sealed class KeycloakAdminClient(
             logger.LogError(ex, "Keycloak request to {Url} failed", request.RequestUri);
             throw new KeycloakAdminException("Keycloak could not be reached", ex);
         }
+    }
+
+    private void EnsureUserRequestSucceeded(HttpResponseMessage response, string userId)
+    {
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            throw UserNotFound(userId);
+
+        EnsureSuccess(response);
     }
 
     private void EnsureSuccess(HttpResponseMessage response)

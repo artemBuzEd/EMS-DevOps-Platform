@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { inputClass, labelClass } from "@/components/events/create/formStyles";
 import { Chip } from "@/components/primitives";
-import { ApiError, getAdminUsers, mediaUrl, resyncUser, suspendUser, unsuspendUser } from "@/lib/api";
+import { ApiError, getAdminUsers, grantOrganizer, mediaUrl, resyncUser, revokeOrganizer, suspendUser, unsuspendUser } from "@/lib/api";
 import { useAuth } from "@/lib/auth/useAuth";
 import { formatShortDate, initial, shortUserLabel } from "@/lib/format";
 import type { AdminUser, PagedResult } from "@/lib/types";
@@ -19,8 +19,25 @@ const textLink = "rounded underline decoration-white/25 underline-offset-4 hover
 
 type SuspendedFilter = "" | "true" | "false";
 type Filters = { search: string; suspended: SuspendedFilter };
+const organizerActions = {
+  grant: {
+    run: grantOrganizer,
+    label: "Grant organizer",
+    pending: "Granting…",
+    description: (name: string) => `Allow ${name} to create events?`,
+    success: (name: string) => `Organizer access granted for ${name}.`,
+  },
+  revoke: {
+    run: revokeOrganizer,
+    label: "Revoke organizer",
+    pending: "Revoking…",
+    description: (name: string) => `Remove organizer access from ${name}?`,
+    success: (name: string) => `Organizer access revoked for ${name}.`,
+  },
+};
+type ConfirmedAction = "suspend" | keyof typeof organizerActions;
 type RowActions = {
-  suspend: (user: AdminUser) => void;
+  confirm: (action: ConfirmedAction, user: AdminUser) => void;
   unsuspend: (user: AdminUser) => void;
   resync: (user: AdminUser) => void;
 };
@@ -68,14 +85,15 @@ function Users() {
   const users = useResource(async (signal) => ({ queryString, page: await getAdminUsers(queryString, signal) }), [queryString]);
   const stale = users.status === "ready" && users.data.queryString !== queryString;
 
-  const [suspending, setSuspending] = useState<AdminUser | null>(null);
+  const [dialog, setDialog] = useState<{ action: ConfirmedAction; user: AdminUser } | null>(null);
+  const organizerAction = dialog && dialog.action !== "suspend" ? organizerActions[dialog.action] : null;
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
   const feedbackRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
-    if (feedback && suspending === null) feedbackRef.current?.focus();
-  }, [feedback, suspending]);
+    if (feedback && dialog === null) feedbackRef.current?.focus();
+  }, [feedback, dialog]);
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -106,9 +124,9 @@ function Users() {
   }
 
   const actions: RowActions = {
-    suspend: (user) => {
+    confirm: (action, user) => {
       setFeedback(undefined);
-      setSuspending(user);
+      setDialog({ action, user });
     },
     unsuspend: (user) => {
       if (!window.confirm(`Unsuspend ${displayName(user)}? They will be able to sign in again.`)) return;
@@ -170,16 +188,30 @@ function Users() {
       {users.status === "ready" && !stale && (
         <Results data={users.data.page} filters={filters} ownId={signedIn?.sub} busyId={busyId} actions={actions} />
       )}
-      {suspending !== null && (
+      {dialog?.action === "suspend" && (
         <ConfirmDialog
           title="Suspend user"
-          description={`${displayName(suspending)} won’t be able to sign in until you unsuspend them. A session that’s already open can keep working for up to 5 minutes.`}
+          description={`${displayName(dialog.user)} won’t be able to sign in until you unsuspend them. A session that’s already open can keep working for up to 5 minutes.`}
           confirmLabel="Suspend user"
           pendingLabel="Suspending…"
           reason={{ kind: "text", label: "Reason" }}
-          requiredName={displayName(suspending)}
-          onClose={() => setSuspending((current) => current === suspending ? null : current)}
-          onConfirm={({ text }) => suspend(suspending, text)}
+          requiredName={displayName(dialog.user)}
+          onClose={() => setDialog(null)}
+          onConfirm={({ text }) => suspend(dialog.user, text)}
+        />
+      )}
+      {dialog && organizerAction && (
+        <ConfirmDialog
+          title={organizerAction.label}
+          description={organizerAction.description(displayName(dialog.user))}
+          confirmLabel={organizerAction.label}
+          pendingLabel={organizerAction.pending}
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            await organizerAction.run(dialog.user.userId);
+            const message = organizerAction.success(displayName(dialog.user));
+            setFeedback({ text: `${message} The change applies when their session next refreshes its token (up to 5 minutes) or they sign in again.` });
+          }}
         />
       )}
     </>
@@ -243,7 +275,11 @@ function UserRow({ user, own, busy, actions }: UserRowProps) {
         {user.isSuspended ? (
           <button type="button" aria-disabled={busy} aria-label={`Unsuspend ${name}`} onClick={unlessBusy(actions.unsuspend)} className={rowButton}>Unsuspend</button>
         ) : !own && (
-          <button type="button" aria-disabled={busy} aria-label={`Suspend ${name}`} onClick={unlessBusy(actions.suspend)} className={`${rowButton} text-error`}>Suspend</button>
+          <button type="button" aria-disabled={busy} aria-label={`Suspend ${name}`} onClick={unlessBusy((target) => actions.confirm("suspend", target))} className={`${rowButton} text-error`}>Suspend</button>
+        )}
+        <button type="button" aria-disabled={busy} aria-label={`Grant organizer to ${name}`} onClick={unlessBusy((target) => actions.confirm("grant", target))} className={rowButton}>Grant organizer</button>
+        {!own && (
+          <button type="button" aria-disabled={busy} aria-label={`Revoke organizer from ${name}`} onClick={unlessBusy((target) => actions.confirm("revoke", target))} className={rowButton}>Revoke organizer</button>
         )}
         <button type="button" aria-disabled={busy} aria-label={`Resync ${name} with Keycloak`} onClick={unlessBusy(actions.resync)} className={rowButton}>Resync</button>
       </span>

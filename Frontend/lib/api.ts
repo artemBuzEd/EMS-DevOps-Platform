@@ -234,6 +234,14 @@ export function resyncUser(userId: string) {
   return userAction(userId, "resync");
 }
 
+export function grantOrganizer(userId: string) {
+  return userAction(userId, "organizer/grant");
+}
+
+export function revokeOrganizer(userId: string) {
+  return userAction(userId, "organizer/revoke");
+}
+
 async function userAction(userId: string, action: string, body?: object): Promise<AdminUser> {
   const res = await authedFetch(`${BASE_URL}/api/users/admin/users/${encodeURIComponent(userId)}/${action}`, {
     method: "POST",

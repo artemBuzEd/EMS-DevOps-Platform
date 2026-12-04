@@ -63,11 +63,35 @@ public class AdminUserService(
         return await SaveSuspendedAsync(action, profile, !keycloakUser.Enabled, ResyncFailedMessage, cancellationToken);
     }
 
+    public async Task<AdminUserResponse> SetOrganizerAsync(
+        string adminId, string userId, bool grant, CancellationToken cancellationToken)
+    {
+        logger.LogInformation("Admin {AdminId} requested {Action} on user {TargetUserId}",
+            adminId, grant ? "GrantOrganizer" : "RevokeOrganizer", userId);
+        if (!grant && string.Equals(userId, adminId, StringComparison.OrdinalIgnoreCase))
+            throw new ForbiddenException("You can't revoke your own organizer role.");
+
+        var profile = await GetProfileAsync(userId);
+        if (grant)
+            await keycloak.GrantOrganizerAsync(userId, cancellationToken);
+        else
+        {
+            await keycloak.RevokeOrganizerAsync(userId, cancellationToken);
+            var effectiveRoles = await keycloak.GetRealmRolesAsync(userId, cancellationToken);
+            if (effectiveRoles.Contains(IKeycloakAdminClient.OrganizerRole))
+                throw new ConflictException("This user still has organizer access. A group or composite role may be granting it.");
+        }
+
+        return AdminUserResponse.From(profile);
+    }
+
+    private async Task<UserProfile> GetProfileAsync(string userId) =>
+        await unitOfWork.UserProfileRepository.GetByIdAsync(userId) ?? throw ProfileNotFound(userId);
+
     private async Task<(UserProfile Profile, KeycloakUser KeycloakUser)> LoadAsync(
         string userId, CancellationToken cancellationToken)
     {
-        var profile = await unitOfWork.UserProfileRepository.GetByIdAsync(userId)
-            ?? throw ProfileNotFound(userId);
+        var profile = await GetProfileAsync(userId);
 
         var keycloakUser = await keycloak.FindUserAsync(userId, cancellationToken)
             ?? throw new NotFoundException($"User with id {userId} not found in Keycloak");

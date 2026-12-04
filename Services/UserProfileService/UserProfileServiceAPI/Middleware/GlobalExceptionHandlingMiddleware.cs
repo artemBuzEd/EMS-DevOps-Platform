@@ -40,6 +40,7 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
             {
                 NotFoundException => (HttpStatusCode.NotFound, "Not Found", ex.Message),
                 ForbiddenException => (HttpStatusCode.Forbidden, "Forbidden", ex.Message),
+                ConflictException => (HttpStatusCode.Conflict, "Conflict", ex.Message),
                 ValidationException => (HttpStatusCode.BadRequest, "Bad Request", ex.Message),
                 KeycloakAdminException => (HttpStatusCode.BadGateway, "Bad Gateway", ex.Message),
                 _ => (HttpStatusCode.InternalServerError, "Internal Server Error", ex.Message)

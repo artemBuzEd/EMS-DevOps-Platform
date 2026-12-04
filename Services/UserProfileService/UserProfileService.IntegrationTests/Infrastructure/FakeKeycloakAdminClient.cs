@@ -18,9 +18,13 @@ public sealed class FakeKeycloakAdminClient : IKeycloakAdminClient
 
     public void SetEnabledDirectly(string userId, bool enabled) => _users[userId].Enabled = enabled;
 
-    public void GrantRole(string userId, string role) => _users[userId].Roles.Add(role);
+    public void GrantRole(string userId, string role) => _users[userId].DirectRoles.Add(role);
 
-    public void RevokeRole(string userId, string role) => _users[userId].Roles.Remove(role);
+    public void RevokeRole(string userId, string role) => _users[userId].DirectRoles.Remove(role);
+
+    public void GrantInheritedRole(string userId, string role) => _users[userId].InheritedRoles.Add(role);
+
+    public bool HasDirectRole(string userId, string role) => _users[userId].DirectRoles.Contains(role);
 
     public Task<KeycloakUser?> FindUserAsync(string userId, CancellationToken cancellationToken)
     {
@@ -31,17 +35,44 @@ public sealed class FakeKeycloakAdminClient : IKeycloakAdminClient
     public Task<IReadOnlyCollection<string>> GetRealmRolesAsync(string userId, CancellationToken cancellationToken)
     {
         ThrowIfDown();
-        return Task.FromResult<IReadOnlyCollection<string>>(Find(userId).Roles.ToArray());
+        var user = Find(userId);
+        return Task.FromResult<IReadOnlyCollection<string>>(user.DirectRoles.Union(user.InheritedRoles).ToArray());
     }
 
     public Task SetUserEnabledAsync(string userId, bool enabled, CancellationToken cancellationToken)
     {
         ThrowIfDown();
-        if (RejectWrites)
-            throw new KeycloakAdminException("Keycloak refused the update");
+        ThrowIfWriteRejected();
 
         Find(userId).Enabled = enabled;
         return Task.CompletedTask;
+    }
+
+    public Task GrantOrganizerAsync(string userId, CancellationToken cancellationToken)
+        => SetOrganizerAsync(userId, true);
+
+    public Task RevokeOrganizerAsync(string userId, CancellationToken cancellationToken)
+        => SetOrganizerAsync(userId, false);
+
+    private Task SetOrganizerAsync(string userId, bool grant)
+    {
+        ThrowIfDown();
+        var user = Find(userId);
+        if (user.DirectRoles.Contains(IKeycloakAdminClient.OrganizerRole) == grant)
+            return Task.CompletedTask;
+
+        ThrowIfWriteRejected();
+        if (grant)
+            user.DirectRoles.Add(IKeycloakAdminClient.OrganizerRole);
+        else
+            user.DirectRoles.Remove(IKeycloakAdminClient.OrganizerRole);
+        return Task.CompletedTask;
+    }
+
+    private void ThrowIfWriteRejected()
+    {
+        if (RejectWrites)
+            throw new KeycloakAdminException("Keycloak refused the update");
     }
 
     private void ThrowIfDown()
@@ -58,6 +89,7 @@ public sealed class FakeKeycloakAdminClient : IKeycloakAdminClient
     private sealed class FakeUser(bool enabled)
     {
         public bool Enabled { get; set; } = enabled;
-        public HashSet<string> Roles { get; } = [];
+        public HashSet<string> DirectRoles { get; } = [];
+        public HashSet<string> InheritedRoles { get; } = [];
     }
 }

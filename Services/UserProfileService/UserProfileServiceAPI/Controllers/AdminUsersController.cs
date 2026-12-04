@@ -35,6 +35,14 @@ public class AdminUsersController(IUserProfileService users, IAdminUserService a
     public Task<ActionResult<AdminUserResponse>> Resync(string userId, CancellationToken cancellationToken) =>
         AsAdmin(adminId => adminUsers.ResyncAsync(adminId, userId, cancellationToken));
 
+    [HttpPost("{userId}/organizer/grant")]
+    public Task<ActionResult<AdminUserResponse>> GrantOrganizer([FromRoute] string userId, CancellationToken cancellationToken) =>
+        AsAdmin(adminId => adminUsers.SetOrganizerAsync(adminId, userId, grant: true, cancellationToken));
+
+    [HttpPost("{userId}/organizer/revoke")]
+    public Task<ActionResult<AdminUserResponse>> RevokeOrganizer([FromRoute] string userId, CancellationToken cancellationToken) =>
+        AsAdmin(adminId => adminUsers.SetOrganizerAsync(adminId, userId, grant: false, cancellationToken));
+
     private async Task<ActionResult<AdminUserResponse>> AsAdmin(Func<string, Task<AdminUserResponse>> action)
     {
         var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier);
