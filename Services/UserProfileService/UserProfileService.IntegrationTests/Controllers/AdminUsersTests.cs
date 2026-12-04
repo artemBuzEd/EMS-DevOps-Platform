@@ -22,7 +22,7 @@ public class AdminUsersTests : IDisposable
         db.UserProfiles.AddRange(
             User("b", "Alice", "Smith", 3, "/uploads/alice.png"),
             User("a", "Bob", "ALICEson", 3),
-            User("c", "Percent%", "Under_score", 2),
+            User("c", "Percent%", "Under_score", 3, hour: 12),
             User(TestAuthHandler.DefaultSub, "Test", "User", 1));
         db.SaveChanges();
         _client = _factory.CreateClient();
@@ -35,16 +35,33 @@ public class AdminUsersTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl?.NoStore);
         var page = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(new[] { "a", "b", "c", TestAuthHandler.DefaultSub }, Ids(page));
+        Assert.Equal(new[] { "c", "a", "b", TestAuthHandler.DefaultSub }, Ids(page));
         Assert.Equal(4, page.GetProperty("totalCount").GetInt32());
         Assert.Equal(1, page.GetProperty("page").GetInt32());
         Assert.Equal(20, page.GetProperty("pageSize").GetInt32());
-        var user = page.GetProperty("items")[1];
+        Assert.Equal(JsonValueKind.Null, page.GetProperty("items")[1].GetProperty("avatarUrl").ValueKind);
+        var user = page.GetProperty("items")[2];
         Assert.Equal("Alice", user.GetProperty("firstName").GetString());
         Assert.Equal("Smith", user.GetProperty("lastName").GetString());
         Assert.Equal("/uploads/alice.png", user.GetProperty("avatarUrl").GetString());
         Assert.Equal(new DateTime(2026, 3, 3), user.GetProperty("createdAt").GetDateTime());
         Assert.Equal(5, user.EnumerateObject().Count());
+    }
+
+    [Fact]
+    public async Task FormerPaginatedRouteResolvesAsAProfileId()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<UserProfileDbContext>();
+        db.UserProfiles.Add(User("paginated", "Pat", "Smith", 1));
+        db.SaveChanges();
+
+        using var response = await _client.GetAsync("/api/users/UserProfile/paginated?page=2&pageSize=1");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var profile = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Object, profile.ValueKind);
+        Assert.Equal("paginated", profile.GetProperty("user_id").GetString());
     }
 
     [Theory]
@@ -73,8 +90,8 @@ public class AdminUsersTests : IDisposable
     }
 
     [Theory]
-    [InlineData("page=1&pageSize=2", new[] { "a", "b" }, 1)]
-    [InlineData("page=2&pageSize=2", new[] { "c", TestAuthHandler.DefaultSub }, 2)]
+    [InlineData("page=1&pageSize=2", new[] { "c", "a" }, 1)]
+    [InlineData("page=2&pageSize=2", new[] { "b", TestAuthHandler.DefaultSub }, 2)]
     [InlineData("page=3&pageSize=2", new string[0], 3)]
     public async Task TotalsCoverAllPages(string query, string[] expected, int number)
     {
@@ -98,10 +115,10 @@ public class AdminUsersTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    private static UserProfile User(string id, string first, string last, int day, string? avatar = null) => new()
+    private static UserProfile User(string id, string first, string last, int day, string? avatar = null, int hour = 0) => new()
     {
         user_id = id, first_name = first, last_name = last, bio = "", birth_date = new DateTime(2000, 1, 1),
-        created_at = new DateTime(2026, 3, day), avatar_url = avatar
+        created_at = new DateTime(2026, 3, day, hour, 0, 0), avatar_url = avatar
     };
 
     private static string?[] Ids(JsonElement page) => page.GetProperty("items").EnumerateArray()

@@ -60,21 +60,4 @@ public class UserProfileRepository : GenericRepository<UserProfile>, IUserProfil
         return await PagedList<UserProfile>.ToPagedListAsync(query, parameters.Page, parameters.PageSize, cancellationToken);
     }
 
-    public async Task<PagedList<UserProfile>> GetAllPaginatedAsync(UserProfileParameters parameters, ISortHelper<UserProfile> sortHelper)
-    {
-        var query = _table.AsQueryable();
-        
-        if(!string.IsNullOrEmpty(parameters.first_name))
-            query = query.Where(u => u.first_name.ToLower().Contains(parameters.first_name.ToLower()));
-        
-        if(!string.IsNullOrEmpty(parameters.last_name))
-            query = query.Where(u => u.last_name.ToLower().Contains(parameters.last_name.ToLower()));
-        
-        if(parameters.birth_date != null)
-            query = query.Where(u => u.birth_date == parameters.birth_date);
-        
-        query = sortHelper.UseSort(query, parameters.OrderBy);
-        
-        return await PagedList<UserProfile>.ToPagedListAsync(query, parameters.PageNumber, parameters.PageSize);
-    }
 }

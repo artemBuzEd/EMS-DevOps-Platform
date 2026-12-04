@@ -1,10 +1,6 @@
-using DAL.Entities;
-using DAL.Entities.HelpModels;
 using DAL.EntityConfig;
-using DAL.Helpers;
 using DAL.Repositories;
 using FluentAssertions;
-using Moq;
 using UserProfileService.Tests.Helpers;
 using Xunit;
 
@@ -48,28 +44,6 @@ public class UserProfileRepositoryTests : IDisposable
         
         var userProfiles = result.ToList();
         Assert.Empty(userProfiles);
-    }
-    
-    [Fact]
-    public async Task GetAllPaginatedAsync_ExistingUsers_ShouldReturnAllPaginatedUsers()
-    {
-        var parameters = new UserProfileParameters
-        {
-            first_name = "John",
-            PageSize = 5,
-            PageNumber = 1
-        };
-        
-        var userProfiles = TestUserProfileDataBuilder.CreateEntities(10);
-        context.UserProfiles.AddRange(userProfiles);
-        
-        await context.SaveChangesAsync();
-        
-        var result = await _sut.GetAllPaginatedAsync(parameters, new SortHelper<UserProfile>());
-        
-        Assert.Equal(5, result.Count());
-        Assert.Equal(1, result.CurrentPage);
-        Assert.Equal(5, result.PageSize);
     }
     
     public void Dispose() => context.Dispose();
