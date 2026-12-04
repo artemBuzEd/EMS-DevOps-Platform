@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using DAL.Entities;
 using DAL.EntityConfig;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
 using UserProfileService.IntegrationTests.Infrastructure;
 
@@ -160,6 +162,64 @@ public class AdminCommentsTests : IDisposable
         await AssertResult(restoreAgain, changed: [], skipped: [2], notFound: []);
         using var restoreMissing = await _client.PostAsync($"{CommentsPath}/99/restore", null);
         await AssertResult(restoreMissing, changed: [], skipped: [], notFound: [99]);
+    }
+
+    [Fact]
+    public async Task RejectCountsDuplicateIdsOnce()
+    {
+        using var reject = await _client.PostAsJsonAsync($"{CommentsPath}/reject",
+            new { ids = new[] { 1, 1, 99, 99 }, reasonCode = "spam" });
+        await AssertResult(reject, changed: [1], skipped: [], notFound: [99]);
+
+        var rejected = await _client.GetFromJsonAsync<JsonElement>($"{CommentsPath}?status=Rejected");
+        Assert.Equal(new[] { 1 }, Ids(rejected));
+
+        using var rejectAgain = await _client.PostAsJsonAsync($"{CommentsPath}/reject",
+            new { ids = new[] { 1, 1 }, reasonCode = "spam" });
+        await AssertResult(rejectAgain, changed: [], skipped: [1], notFound: []);
+    }
+
+    [Fact]
+    public async Task RejectRollsBackAllChangesAndKeepsAuthorCachesWhenAnUpdateFails()
+    {
+        var cache = _factory.Services.GetRequiredService<IDistributedCache>();
+        var authorCaches = new Dictionary<string, byte[]>();
+        foreach (var authorId in new[] { "1", "2" })
+        {
+            using var comments = await _client.GetAsync($"/api/users/UserComment/ByUserId/{authorId}");
+            comments.EnsureSuccessStatusCode();
+            var cacheKey = $"userComments_userId:{authorId}";
+            var entry = await cache.GetAsync(cacheKey);
+            Assert.NotNull(entry);
+            authorCaches.Add(cacheKey, entry);
+        }
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<UserProfileDbContext>();
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER FailSecondCommentStatusUpdate
+                BEFORE UPDATE OF status ON "UserComment"
+                WHEN NEW.status <> OLD.status AND EXISTS (
+                    SELECT 1 FROM "UserComment" WHERE status = NEW.status AND id <> OLD.id
+                )
+                BEGIN
+                    SELECT RAISE(FAIL, 'Second comment status update failed');
+                END;
+                """);
+        }
+
+        using var reject = await _client.PostAsJsonAsync($"{CommentsPath}/reject",
+            new { ids = new[] { 1, 2 }, reasonCode = "spam" });
+
+        Assert.Equal(HttpStatusCode.InternalServerError, reject.StatusCode);
+        var error = await reject.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("Second comment status update failed", error.GetProperty("detail").GetString());
+
+        var published = await _client.GetFromJsonAsync<JsonElement>($"{CommentsPath}?status=Published");
+        Assert.Equal(new[] { 2, 4, 1, 3 }, Ids(published));
+        foreach (var (key, entry) in authorCaches)
+            Assert.Equal(entry, await cache.GetAsync(key));
     }
 
     [Theory]
