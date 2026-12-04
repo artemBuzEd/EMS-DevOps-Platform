@@ -66,5 +66,33 @@ docker exec <container> psql -U postgres -d UserProfileDb \
 ```
 and restart the `UserProfileService` resource from the Aspire dashboard. Deleting the whole `postgres-volume` also works, but it wipes the Venue and Keycloak databases too.
 
+## 🔐 UserProfileService: suspending users (Keycloak admin client)
+
+Suspending a user disables them in Keycloak first and then records `is_suspended` in the profile. The service talks to the Keycloak admin API as the confidential client `ems-admin` (service account only, no user logins). Its service account holds just the `realm-management` roles `view-users` and `manage-users`; never add `realm-admin` or `manage-realm`.
+
+**Secret.** The client secret is not in the repo. Keycloak fills `${EMS_ADMIN_CLIENT_SECRET}` in `keycloak/realm-ems.json` from its environment when it imports the realm, and UserProfileService reads the same value from `Keycloak__AdminClientSecret`.
+```bash
+openssl rand -hex 32   # generate one
+```
+- Docker Compose: add `EMS_ADMIN_CLIENT_SECRET=<value>` to `.env`. Compose refuses to start while it is unset or empty.
+- Aspire (`AppHost`): `dotnet user-secrets set "Parameters:EmsAdminClientSecret" "<value>" --project AppHost`
+
+Never import the realm with the variable unset or empty. Keycloak accepts that silently, and the client secret becomes the literal text `${EMS_ADMIN_CLIENT_SECRET}` or an empty string, both of which then authenticate. If Keycloak ever started that way, regenerate the secret (Clients, `ems-admin`, Credentials, Regenerate) and put the new value in `.env` or user-secrets. Treat the secret like an admin password: `manage-users` can also reset passwords and assign realm roles, including `admin`.
+
+**Existing dev realm.** `--import-realm` skips a realm that already exists, so a realm created before this change has no `ems-admin` client. Add it by hand in the Keycloak admin console (`http://localhost:8180`, realm `ems`), or delete the Keycloak data and let the import run again:
+1. Clients, Create client. Client ID `ems-admin`, Next.
+2. Turn Client authentication on. Turn Standard flow and Direct access grants off. Turn Service accounts roles on. Save.
+3. Credentials tab: copy the Client secret into `EMS_ADMIN_CLIENT_SECRET` (`.env`) or the Aspire parameter above. Keycloak generates it; the console has no field to type your own.
+4. Service accounts roles tab, Assign role, filter by clients, pick `realm-management`: `view-users` and `manage-users` only.
+5. Restart UserProfileService, then check the secret works (expect `200`):
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' \
+  -d grant_type=client_credentials -d client_id=ems-admin \
+  --data-urlencode "client_secret=$EMS_ADMIN_CLIENT_SECRET" \
+  http://localhost:8180/realms/ems/protocol/openid-connect/token
+```
+
+**Behaviour to know.** A suspended user can't sign in or refresh a session. An access token that was already issued keeps working until it expires (up to 5 minutes); this is accepted. If Keycloak and the profile disagree (a failed save after Keycloak was updated, or a change made in the Keycloak console), use Resync on the Users page to copy Keycloak's `enabled` flag into the profile.
+
 ## ⚠️ Troubleshooting on Mac (M1/M2/M3)
 If you see performance warnings, ensure you are **not** forcing `platform: linux/amd64` in docker-compose. I am doing this because while building images, I get an error due to arm64. You can try removing `platform: linux/amd64`. As soon as I find a solution to this problem, I will update the docker-compose file. The .NET images support Apple Silicon natively, so try it on your machine.
