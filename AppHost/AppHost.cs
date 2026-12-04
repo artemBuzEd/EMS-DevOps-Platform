@@ -3,6 +3,15 @@ var builder = DistributedApplication.CreateBuilder(args);
 var userPostgresPassword = builder.AddParameter("PostgresPassword", secret: true);
 var keycloakAdminPassword = builder.AddParameter("KeycloakAdminPassword", secret: true);
 
+// a blank value would become the ems-admin secret on realm import and any caller could sign in
+if (builder.Configuration["Parameters:EmsAdminClientSecret"] is { } emsAdminSecretValue
+    && string.IsNullOrWhiteSpace(emsAdminSecretValue))
+{
+    throw new InvalidOperationException("Parameters:EmsAdminClientSecret must not be blank");
+}
+
+var emsAdminClientSecret = builder.AddParameter("EmsAdminClientSecret", secret: true);
+
 //DBs
 var mongo = builder.AddMongoDB("mongo")
     .WithDataVolume()
@@ -28,6 +37,7 @@ var keycloak = builder.AddContainer("keycloak", "quay.io/keycloak/keycloak", "26
     .WithEnvironment("KC_DB_PASSWORD", userPostgresPassword)
     .WithEnvironment("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
     .WithEnvironment("KC_BOOTSTRAP_ADMIN_PASSWORD", keycloakAdminPassword)
+    .WithEnvironment("EMS_ADMIN_CLIENT_SECRET", emsAdminClientSecret)
     .WithEnvironment("KC_HEALTH_ENABLED", "true")
     // LOCAL-ONLY: disable theme caching so edits to ../keycloak/themes show up
     // on the next page load without restarting the container.
@@ -58,6 +68,7 @@ var userProfile = builder.AddProject<Projects.UserProfileServiceAPI>("UserProfil
     .WithEnvironment("Keycloak__Authority", keycloakAuthority)
     .WithEnvironment("Keycloak__Audience", "ems-api")
     .WithEnvironment("Keycloak__RequireHttpsMetadata", "false")
+    .WithEnvironment("Keycloak__AdminClientSecret", emsAdminClientSecret)
     .WaitFor(postgres)
     .WaitFor(redis);
 

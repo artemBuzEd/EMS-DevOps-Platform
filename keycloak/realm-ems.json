@@ -138,6 +138,22 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "ems-admin",
+      "name": "EMS Admin (service account)",
+      "description": "Used by UserProfileService to suspend and unsuspend users. Service account only.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${EMS_ADMIN_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "authorizationServicesEnabled": false,
+      "fullScopeAllowed": true
     }
   ],
   "users": [
@@ -293,6 +309,14 @@
         }
       ],
       "realmRoles": ["user"]
+    },
+    {
+      "username": "service-account-ems-admin",
+      "enabled": true,
+      "serviceAccountClientId": "ems-admin",
+      "clientRoles": {
+        "realm-management": ["view-users", "manage-users"]
+      }
     }
   ]
 }

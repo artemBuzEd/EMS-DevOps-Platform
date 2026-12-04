@@ -83,6 +83,7 @@ services:
       - KC_DB_PASSWORD=${KEYCLOAK_DB_PASSWORD}
       - KC_BOOTSTRAP_ADMIN_USERNAME=${KEYCLOAK_ADMIN}
       - KC_BOOTSTRAP_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD}
+      - EMS_ADMIN_CLIENT_SECRET=${EMS_ADMIN_CLIENT_SECRET:?set EMS_ADMIN_CLIENT_SECRET in .env}
       - KC_HEALTH_ENABLED=true
       - KC_HOSTNAME=http://localhost:8180
       - KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true
@@ -120,6 +121,7 @@ services:
       - Keycloak__Authority=http://keycloak:8080/realms/ems
       - Keycloak__Audience=ems-api
       - Keycloak__RequireHttpsMetadata=false
+      - Keycloak__AdminClientSecret=${EMS_ADMIN_CLIENT_SECRET:?set EMS_ADMIN_CLIENT_SECRET in .env}
       - FileStorage__BasePath=/app/uploads
       - FileStorage__BaseUrl=/uploads
     ports:
