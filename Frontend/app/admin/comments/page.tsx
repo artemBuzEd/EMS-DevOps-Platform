@@ -26,10 +26,13 @@ const rejectReasons = [
 
 const secondaryButton =
   "rounded border border-white/15 px-3 py-1.5 text-sm text-primary hover:border-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo";
+const checkboxClass =
+  "size-4 rounded accent-indigo [color-scheme:dark] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo disabled:opacity-50";
 const textLink =
   "rounded underline decoration-white/25 underline-offset-4 hover:decoration-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo";
 
 type Filter = (typeof FILTERS)[number];
+type Rejection = { kind: "single"; id: number } | { kind: "bulk"; ids: number[]; queryString: string };
 
 function hrefFor(query: URLSearchParams): string {
   const qs = query.toString();
@@ -56,14 +59,15 @@ function Loading() {
 
 function Comments() {
   const searchParams = useSearchParams();
-  const [rejectingId, setRejectingId] = useState<number | null>(null);
+  const [rejection, setRejection] = useState<Rejection | null>(null);
   const [restoringId, setRestoringId] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
   const feedbackRef = useRef<HTMLParagraphElement>(null);
+  const requestVersion = useRef(0);
 
   useEffect(() => {
-    if (feedback && rejectingId === null && restoringId === null) feedbackRef.current?.focus();
-  }, [feedback, rejectingId, restoringId]);
+    if (feedback && rejection === null && restoringId === null) feedbackRef.current?.focus();
+  }, [feedback, rejection, restoringId]);
 
   const query = new URLSearchParams();
   for (const key of FILTERS) {
@@ -75,7 +79,15 @@ function Comments() {
   if (page) query.set("page", page);
   const queryString = query.toString();
 
-  const comments = useResource((signal) => getAdminComments(queryString, signal), [queryString]);
+  if (rejection?.kind === "bulk" && rejection.queryString !== queryString) setRejection(null);
+
+  const comments = useResource(async (signal) => {
+    const version = ++requestVersion.current;
+    const page = await getAdminComments(queryString, signal);
+    return { queryString, page, version };
+  }, [queryString]);
+  const staleResults = comments.status === "ready" && comments.data.queryString !== queryString;
+  const bulkCount = rejection?.kind === "bulk" ? rejection.ids.length : 0;
 
   /** The current view narrowed by one more filter, starting from its first page. */
   function filterHref(key: Filter, value: string): string {
@@ -103,19 +115,25 @@ function Comments() {
     comments.retry();
   }
 
-  function errorMessage(error: unknown, action: "reject" | "restore") {
+  function errorMessage(error: unknown, action: "reject" | "restore", bulk = false) {
     if (error instanceof ApiError && error.status === 403) return "You’re not authorized to moderate comments.";
     if (error instanceof ApiError && error.status === 400 && action === "reject") {
       return "Check the reason and try again.";
     }
-    return `Couldn’t ${action} this comment. Try again.`;
+    return `Couldn’t ${action} ${bulk ? "the selected comments" : "this comment"}. Try again.`;
   }
 
-  async function reject(id: number, choice: string, note: string) {
+  async function reject(selection: Rejection, choice: string, note: string) {
     try {
-      showResult(await rejectComment(id, choice, note), "Reject");
+      if (selection.kind === "single") {
+        showResult(await rejectComment([selection.id], choice, note), "Reject");
+      } else {
+        const { changed, skipped, notFound } = await rejectComment(selection.ids, choice, note);
+        setFeedback({ text: `Changed ${changed.length}, skipped ${skipped.length}, not found ${notFound.length}.` });
+        comments.retry();
+      }
     } catch (error) {
-      throw new Error(errorMessage(error, "reject"));
+      throw new Error(errorMessage(error, "reject", selection.kind === "bulk"));
     }
   }
 
@@ -148,7 +166,7 @@ function Comments() {
         </p>
       )}
 
-      {comments.status === "loading" && <Loading />}
+      {(comments.status === "loading" || staleResults) && <Loading />}
 
       {comments.status === "error" && (
         <div role="alert" className="mt-6 rounded-[var(--radius-card)] border border-white/[0.08] bg-surface-lowest p-6">
@@ -168,23 +186,33 @@ function Comments() {
         </div>
       )}
 
-      {comments.status === "ready" && (
+      {comments.status === "ready" && !staleResults && (
         <Results
-          data={comments.data}
+          key={comments.data.version}
+          data={comments.data.page}
           filtered={filterKey !== ""}
           filterHref={filterHref}
           pageHref={pageHref}
           restoringId={restoringId}
-          onReject={(id) => { setFeedback(undefined); setRejectingId(id); }}
+          onReject={(id) => {
+            setFeedback(undefined);
+            setRejection({ kind: "single", id });
+          }}
+          onRejectSelected={(ids) => {
+            setFeedback(undefined);
+            setRejection({ kind: "bulk", ids, queryString });
+          }}
           onRestore={restore}
         />
       )}
 
-      {rejectingId !== null && (
+      {rejection !== null && (
         <ConfirmDialog
-          title="Reject comment"
-          description="The comment will be hidden from public view. You can restore it later."
-          confirmLabel="Reject comment"
+          title={bulkCount ? "Reject selected comments" : "Reject comment"}
+          description={bulkCount
+            ? `${bulkCount} ${bulkCount === 1 ? "comment" : "comments"} will be rejected and hidden from public view.`
+            : "The comment will be hidden from public view. You can restore it later."}
+          confirmLabel={bulkCount ? "Reject selected" : "Reject comment"}
           pendingLabel="Rejecting…"
           reason={{
             kind: "choice",
@@ -193,8 +221,8 @@ function Comments() {
             noteFor: "other",
             noteLabel: "Explain the other reason",
           }}
-          onClose={() => setRejectingId(null)}
-          onConfirm={({ choice, text }) => reject(rejectingId, choice, text)}
+          onClose={() => setRejection((current) => current === rejection ? null : current)}
+          onConfirm={({ choice, text }) => reject(rejection, choice, text)}
         />
       )}
     </>
@@ -208,6 +236,7 @@ function Results({
   pageHref,
   restoringId,
   onReject,
+  onRejectSelected,
   onRestore,
 }: {
   data: PagedResult<AdminComment>;
@@ -216,8 +245,11 @@ function Results({
   pageHref: (target: number) => string;
   restoringId: number | null;
   onReject: (id: number) => void;
+  onRejectSelected: (ids: number[]) => void;
   onRestore: (id: number) => void;
 }) {
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+
   if (totalCount === 0) {
     return (
       <p role="status" className="mt-6 text-sm text-on-surface-variant">
@@ -227,6 +259,8 @@ function Results({
   }
 
   const totalPages = Math.ceil(totalCount / pageSize);
+  const publishedIds = items.filter((comment) => comment.status === "Published").map((comment) => comment.id);
+  const allSelected = publishedIds.length > 0 && selectedIds.length === publishedIds.length;
 
   return (
     <>
@@ -239,6 +273,29 @@ function Results({
         </p>
       ) : (
         <>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pl-6">
+            <label className="flex min-h-8 items-center gap-2 text-sm text-on-surface-variant">
+              <input
+                ref={(input) => {
+                  if (input) input.indeterminate = selectedIds.length > 0 && !allSelected;
+                }}
+                type="checkbox"
+                className={checkboxClass}
+                checked={allSelected}
+                disabled={publishedIds.length === 0}
+                onChange={(event) => setSelectedIds(event.target.checked ? publishedIds : [])}
+              />
+              Select all Published comments on this page
+            </label>
+            <button
+              type="button"
+              disabled={selectedIds.length === 0 || restoringId !== null}
+              onClick={() => onRejectSelected(selectedIds)}
+              className={`${secondaryButton} text-error disabled:pointer-events-none disabled:opacity-50`}
+            >
+              Reject selected
+            </button>
+          </div>
           <ul className="mt-3 grid gap-3">
             {items.map((comment) => (
               <CommentRow
@@ -246,6 +303,10 @@ function Results({
                 comment={comment}
                 filterHref={filterHref}
                 restoringId={restoringId}
+                selected={selectedIds.includes(comment.id)}
+                onSelectionChange={(checked) => setSelectedIds((ids) => checked
+                  ? [...ids, comment.id]
+                  : ids.filter((id) => id !== comment.id))}
                 onReject={onReject}
                 onRestore={onRestore}
               />
@@ -356,12 +417,16 @@ function CommentRow({
   comment,
   filterHref,
   restoringId,
+  selected,
+  onSelectionChange,
   onReject,
   onRestore,
 }: {
   comment: AdminComment;
   filterHref: (key: Filter, value: string) => string;
   restoringId: number | null;
+  selected: boolean;
+  onSelectionChange: (checked: boolean) => void;
   onReject: (id: number) => void;
   onRestore: (id: number) => void;
 }) {
@@ -375,7 +440,17 @@ function CommentRow({
         : "Event title unavailable";
 
   return (
-    <li className="grid min-w-0 gap-4 rounded-[var(--radius-card)] border border-white/[0.08] bg-surface-lowest p-5 sm:grid-cols-[minmax(0,1fr)_7.5rem] sm:gap-6">
+    <li className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-4 rounded-[var(--radius-card)] border border-white/[0.08] bg-surface-lowest p-5 sm:grid-cols-[auto_minmax(0,1fr)_7.5rem] sm:gap-y-6">
+      <label className="flex size-6 items-center justify-center">
+        <input
+          type="checkbox"
+          aria-label={`Select comment ${comment.id} by ${author}`}
+          className={checkboxClass}
+          checked={selected}
+          disabled={comment.status !== "Published"}
+          onChange={(event) => onSelectionChange(event.target.checked)}
+        />
+      </label>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <Link
@@ -402,7 +477,7 @@ function CommentRow({
           </time>
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3 sm:flex-col sm:items-start sm:justify-start sm:border-t-0 sm:border-l sm:pt-0 sm:pl-4">
+      <div className="col-start-2 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3 sm:col-start-auto sm:flex-col sm:items-start sm:justify-start sm:border-t-0 sm:border-l sm:pt-0 sm:pl-4">
         <div>
           <span className="block text-xs text-on-surface-variant">Status</span>
           <span className={`text-sm font-medium ${comment.status === "Rejected" ? "text-error" : "text-on-surface"}`}>

@@ -226,8 +226,8 @@ export async function getAdminComments(
   return (await res.json()) as PagedResult<AdminComment>;
 }
 
-export function rejectComment(id: number, reasonCode: string, note: string) {
-  return moderateComment("reject", { ids: [id], reasonCode, note: note || null });
+export function rejectComment(ids: number[], reasonCode: string, note: string) {
+  return moderateComment("reject", { ids, reasonCode, note: note || null });
 }
 
 export function restoreComment(id: number) {
