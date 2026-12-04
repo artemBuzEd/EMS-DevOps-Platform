@@ -17,6 +17,7 @@ public class UserProfileConfiguration : IEntityTypeConfiguration<UserProfile>
         builder.Property(u => u.birth_date).HasColumnType("DATE").IsRequired();
         builder.Property(u => u.created_at).HasColumnType("DATE").IsRequired().HasDefaultValueSql("CURRENT_DATE");
         builder.Property(u => u.avatar_url).HasMaxLength(500).IsRequired(false);
+        builder.Property(u => u.is_suspended).IsRequired().HasDefaultValue(false);
 
         builder.HasMany(c => c.Comments)
             .WithOne(u => u.user)

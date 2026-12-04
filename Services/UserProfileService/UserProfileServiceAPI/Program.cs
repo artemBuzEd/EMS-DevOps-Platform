@@ -22,6 +22,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using ServiceDefaults;
 using WebApplication1.GrpcService;
+using WebApplication1.Keycloak;
 using WebApplication1.Middleware;
 
 AppContext.SetSwitch("System.Net.Http.SocketsHttpHandler.Http2UnencryptedSupport", true);
@@ -52,6 +53,7 @@ builder.AddServiceDefaults();
 
 // Keycloak JWT auth
 builder.Services.AddKeycloakJwtAuth(builder.Configuration);
+builder.Services.AddKeycloakAdminClient(builder.Configuration);
 
 builder.WebHost.ConfigureKestrel(serverOptions =>
 {
@@ -92,6 +94,7 @@ builder.Services.AddScoped<IUserProfileService, UserProfileService>();
 builder.Services.AddScoped<IUserEventCalendarService, UserEventCalendarService>();
 builder.Services.AddScoped<IAdminOverviewService, AdminOverviewService>();
 builder.Services.AddScoped<IAdminCommentService, AdminCommentService>();
+builder.Services.AddScoped<IAdminUserService, AdminUserService>();
 //Validation
 builder.Services.AddFluentValidationAutoValidation();
 builder.Services.AddFluentValidationClientsideAdapters();

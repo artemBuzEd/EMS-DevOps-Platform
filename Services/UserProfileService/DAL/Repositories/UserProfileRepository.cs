@@ -56,8 +56,18 @@ public class UserProfileRepository : GenericRepository<UserProfile>, IUserProfil
             query = query.Where(u => u.first_name.ToLower().Contains(term) || u.last_name.ToLower().Contains(term));
         }
 
+        if (parameters.Suspended is { } suspended)
+            query = query.Where(u => u.is_suspended == suspended);
+
         query = query.OrderByDescending(u => u.created_at).ThenBy(u => u.user_id);
         return await PagedList<UserProfile>.ToPagedListAsync(query, parameters.Page, parameters.PageSize, cancellationToken);
+    }
+
+    public async Task<bool> SetSuspendedAsync(string userId, bool suspended, CancellationToken cancellationToken)
+    {
+        var updated = await _table.Where(u => u.user_id == userId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(u => u.is_suspended, suspended), cancellationToken);
+        return updated == 1;
     }
 
 }

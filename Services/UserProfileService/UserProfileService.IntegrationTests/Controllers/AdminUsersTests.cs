@@ -45,7 +45,8 @@ public class AdminUsersTests : IDisposable
         Assert.Equal("Smith", user.GetProperty("lastName").GetString());
         Assert.Equal("/uploads/alice.png", user.GetProperty("avatarUrl").GetString());
         Assert.Equal(new DateTime(2026, 3, 3), user.GetProperty("createdAt").GetDateTime());
-        Assert.Equal(5, user.EnumerateObject().Count());
+        Assert.False(user.GetProperty("isSuspended").GetBoolean());
+        Assert.Equal(6, user.EnumerateObject().Count());
     }
 
     [Fact]

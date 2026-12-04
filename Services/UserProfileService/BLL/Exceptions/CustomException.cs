@@ -9,8 +9,9 @@ public class CustomException : Exception
 
     public CustomException(string message,
         List<string>? errors = default,
-        HttpStatusCode statusCode = HttpStatusCode.InternalServerError)
-        : base(message)
+        HttpStatusCode statusCode = HttpStatusCode.InternalServerError,
+        Exception? innerException = null)
+        : base(message, innerException)
     {
         ErrorMessages = errors;
         StatusCode = statusCode;

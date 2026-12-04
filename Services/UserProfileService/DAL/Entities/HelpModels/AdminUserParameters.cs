@@ -8,6 +8,8 @@ public class AdminUserParameters
 
     public string? Search { get; set; }
 
+    public bool? Suspended { get; set; }
+
     [Range(1, int.MaxValue / MaxPageSize)]
     public int Page { get; set; } = 1;
 

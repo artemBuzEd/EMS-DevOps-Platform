@@ -67,17 +67,6 @@ public class UserProfileController : ControllerBase
         return NoContent();
     }
     
-    [Authorize(Roles = "admin")]
-    [HttpDelete("{userId}")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-    public async Task<IActionResult> DeleteUser(string userId, CancellationToken cancellationToken)
-    {
-        await _userProfileService.DeleteAsync(userId, cancellationToken);
-        return NoContent();
-    }
-    
     [Authorize]
     [HttpPost("{userId}/avatar")]
     [ProducesResponseType(StatusCodes.Status200OK)]

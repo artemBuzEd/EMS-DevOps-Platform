@@ -1,4 +1,6 @@
 using System.Net.Http.Headers;
+using BLL.Keycloak;
+using BLL.Services;
 using Common.FileStorage;
 using DAL.EntityConfig;
 using Microsoft.AspNetCore.Authentication;
@@ -8,6 +10,8 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace UserProfileService.IntegrationTests.Infrastructure;
 
@@ -15,6 +19,12 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 {
     private readonly SqliteConnection _connection;
     private readonly string _testUploadPath;
+
+    public FakeKeycloakAdminClient Keycloak { get; } = new();
+
+    public FailingProfileWrites ProfileWrites { get; } = new();
+
+    public CapturingLogger<AdminUserService> AdminUserLogs { get; } = new();
 
     public CustomWebApplicationFactory()
     {
@@ -40,7 +50,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                 services.Remove(d);
 
             services.AddDbContext<UserProfileDbContext>(options =>
-                options.UseSqlite(_connection));
+                options.UseSqlite(_connection).AddInterceptors(ProfileWrites));
             
             var cacheDescriptors = services
                 .Where(d => d.ServiceType == typeof(IDistributedCache))
@@ -61,6 +71,11 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                 services.Remove(d);
 
             services.AddSingleton<IFileStorage>(new LocalFileStorage(_testUploadPath, "/uploads"));
+
+            services.RemoveAll<IKeycloakAdminClient>();
+            services.AddSingleton<IKeycloakAdminClient>(Keycloak);
+
+            services.AddSingleton<ILogger<AdminUserService>>(AdminUserLogs);
         });
     }
 

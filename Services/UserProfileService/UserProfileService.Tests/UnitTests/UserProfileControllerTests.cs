@@ -92,21 +92,6 @@ public class UserProfileControllerTests
     }
     
     [Fact]
-    public async Task DeleteUser_ValidId_ReturnsNoContent()
-    {
-        _userProfileServiceMock
-            .Setup(s => s.DeleteAsync("1", It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-        
-        var result = await _controller.DeleteUser("1", CancellationToken.None);
-        
-        result.Should().BeOfType<NoContentResult>();
-
-        _userProfileServiceMock.Verify(
-            s => s.DeleteAsync("1", It.IsAny<CancellationToken>()), Times.Once);
-    }
-    
-    [Fact]
     public async Task GetUserByUserId_WhenServiceThrows_ExceptionPropagates()
     {
         SetUser("999"); // owner of the requested profile, so the guard passes through to the service

@@ -11,5 +11,6 @@ public interface IUserProfileRepository : IGenericRepository<UserProfile>
     Task<UserProfile> GetByIdWithAllComments(string id);
     Task<IEnumerable<UserProfile?>> GetByIdWithAllEventCalendars(string id);
     Task<PagedList<UserProfile>> GetForAdminAsync(AdminUserParameters parameters, CancellationToken cancellationToken);
-    
+    Task<bool> SetSuspendedAsync(string userId, bool suspended, CancellationToken cancellationToken);
+
 }

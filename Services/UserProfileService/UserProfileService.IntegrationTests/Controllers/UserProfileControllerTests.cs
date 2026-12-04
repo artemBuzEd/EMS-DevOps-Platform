@@ -100,14 +100,14 @@ public class UserProfileControllerTests : IClassFixture<CustomWebApplicationFact
     }
 
     [Fact]
-    public async Task DeleteUser_RemovesEntity()
+    public async Task DeleteUser_IsMethodNotAllowedAndTheProfileRemains()
     {
         var response = await _client.DeleteAsync("/api/users/UserProfile/2");
 
-        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        response.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
 
         var getResponse = await _client.GetAsync("/api/users/UserProfile/2");
 
-        getResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        getResponse.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 }
