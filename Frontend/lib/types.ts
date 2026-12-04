@@ -194,6 +194,7 @@ export interface AdminUser {
   lastName: string;
   avatarUrl: string | null;
   createdAt: string;
+  isSuspended: boolean;
 }
 
 // GET /api/aggregator/admin/comments -> PagedResult<AdminComment>

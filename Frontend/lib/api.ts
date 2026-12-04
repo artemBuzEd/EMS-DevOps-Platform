@@ -222,6 +222,43 @@ export async function getAdminUsers(query: string, signal?: AbortSignal): Promis
   return (await res.json()) as PagedResult<AdminUser>;
 }
 
+export function suspendUser(userId: string, reason: string) {
+  return userAction(userId, "suspend", { reason });
+}
+
+export function unsuspendUser(userId: string) {
+  return userAction(userId, "unsuspend");
+}
+
+export function resyncUser(userId: string) {
+  return userAction(userId, "resync");
+}
+
+async function userAction(userId: string, action: string, body?: object): Promise<AdminUser> {
+  const res = await authedFetch(`${BASE_URL}/api/users/admin/users/${encodeURIComponent(userId)}/${action}`, {
+    method: "POST",
+    headers: body
+      ? { Accept: "application/json", "Content-Type": "application/json" }
+      : { Accept: "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) throw new ApiError(res.status, await problemMessage(res));
+  return (await res.json()) as AdminUser;
+}
+
+// refusals carry the reason in the problem details so the admin gets that text
+async function problemMessage(res: Response): Promise<string> {
+  try {
+    const problem = (await res.json()) as { detail?: unknown };
+    if (typeof problem.detail === "string" && problem.detail) return problem.detail;
+  } catch {
+    // empty or non json body
+  }
+  if (res.status === 401) return "Your session has expired. Sign in again.";
+  if (res.status === 403) return "You’re not authorized to manage users.";
+  return `The request failed (${res.status}).`;
+}
+
 export async function getAdminComments(
   query: string,
   signal?: AbortSignal,

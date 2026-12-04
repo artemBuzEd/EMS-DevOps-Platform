@@ -24,7 +24,7 @@ export function CardHeading({ children }: { children: ReactNode }) {
   );
 }
 
-type ChipTone = "accent" | "outline";
+type ChipTone = "accent" | "outline" | "danger";
 
 export function Chip({
   children,
@@ -37,6 +37,7 @@ export function Chip({
     accent:
       "border-indigo/40 bg-indigo/15 text-secondary",
     outline: "border-white/15 bg-white/[0.04] text-on-surface-variant",
+    danger: "border-error/40 bg-error-container text-error",
   };
   return (
     <span
