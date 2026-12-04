@@ -78,17 +78,6 @@ public class UserProfileController : ControllerBase
         return NoContent();
     }
     
-    [Authorize(Roles = "admin")]
-    [HttpGet("paginated")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-    public async Task<IActionResult> GetPaginated([FromQuery] UserProfileParameters parameters)
-    {
-        var result = await _userProfileService.GetAllPaginated(parameters);
-        return Ok(result);
-    }
-
     [Authorize]
     [HttpPost("{userId}/avatar")]
     [ProducesResponseType(StatusCodes.Status200OK)]

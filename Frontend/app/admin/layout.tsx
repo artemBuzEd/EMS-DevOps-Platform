@@ -11,7 +11,7 @@ import { useAuth } from "@/lib/auth/useAuth";
 const sections: { label: string; href?: string }[] = [
   { label: "Overview", href: "/admin" },
   { label: "Comments", href: "/admin/comments" },
-  { label: "Users" },
+  { label: "Users", href: "/admin/users" },
   { label: "Events" },
   { label: "Venues" },
   { label: "Moderation policy" },

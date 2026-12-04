@@ -1,6 +1,7 @@
 import type {
   AdminComment,
   AdminOverview,
+  AdminUser,
   Comment,
   CommentModerationResult,
   CreateEventCalendarRequest,
@@ -211,6 +212,16 @@ export async function getAdminOverview(signal?: AbortSignal): Promise<AdminOverv
 }
 
 // `query` holds the filters and page exactly as they appear in the page URL.
+export async function getAdminUsers(query: string, signal?: AbortSignal): Promise<PagedResult<AdminUser>> {
+  const res = await authedFetch(`${BASE_URL}/api/users/admin/users?${query}`, {
+    signal,
+    cache: "no-store",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) throw new ApiError(res.status, `GET admin users failed (${res.status})`);
+  return (await res.json()) as PagedResult<AdminUser>;
+}
+
 export async function getAdminComments(
   query: string,
   signal?: AbortSignal,

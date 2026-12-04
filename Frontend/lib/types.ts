@@ -187,6 +187,15 @@ export interface CommentModerationResult {
   notFound: number[];
 }
 
+// GET /api/users/admin/users -> PagedResult<AdminUser>
+export interface AdminUser {
+  userId: string;
+  firstName: string;
+  lastName: string;
+  avatarUrl: string | null;
+  createdAt: string;
+}
+
 // GET /api/aggregator/admin/comments -> PagedResult<AdminComment>
 export interface AdminComment {
   id: number;

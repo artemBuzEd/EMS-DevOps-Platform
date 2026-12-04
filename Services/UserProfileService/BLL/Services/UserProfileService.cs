@@ -116,6 +116,13 @@ public class UserProfileService : IUserProfileService
         }
     }
 
+    public async Task<PagedResponse<AdminUserResponse>> GetForAdminAsync(AdminUserParameters parameters, CancellationToken cancellationToken)
+    {
+        var users = await _unitOfWork.UserProfileRepository.GetForAdminAsync(parameters, cancellationToken);
+        var items = users.Select(u => new AdminUserResponse(u.user_id, u.first_name, u.last_name, u.avatar_url, u.created_at)).ToList();
+        return new PagedResponse<AdminUserResponse>(items, users.TotalCount, users.CurrentPage, users.PageSize);
+    }
+
     public async Task<PagedList<UserProfileResponceDTO>> GetAllPaginated(UserProfileParameters parameters)
     {
         var pagedList = await _unitOfWork.UserProfileRepository.GetAllPaginatedAsync(parameters, new SortHelper<UserProfile>());

@@ -47,6 +47,19 @@ public class UserProfileRepository : GenericRepository<UserProfile>, IUserProfil
             .Include(u => u.EventCalendar).ToListAsync();
     }
 
+    public async Task<PagedList<UserProfile>> GetForAdminAsync(AdminUserParameters parameters, CancellationToken cancellationToken)
+    {
+        var query = _table.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(parameters.Search))
+        {
+            var term = parameters.Search.Trim().ToLower();
+            query = query.Where(u => u.first_name.ToLower().Contains(term) || u.last_name.ToLower().Contains(term));
+        }
+
+        query = query.OrderByDescending(u => u.created_at).ThenBy(u => u.user_id);
+        return await PagedList<UserProfile>.ToPagedListAsync(query, parameters.Page, parameters.PageSize, cancellationToken);
+    }
+
     public async Task<PagedList<UserProfile>> GetAllPaginatedAsync(UserProfileParameters parameters, ISortHelper<UserProfile> sortHelper)
     {
         var query = _table.AsQueryable();
