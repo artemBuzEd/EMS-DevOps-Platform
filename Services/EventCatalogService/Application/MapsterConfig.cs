@@ -37,6 +37,20 @@ public static class MapsterConfig
             .Map(dest => dest.Capacity, src => src.Capacity)
             .Map(dest => dest.PictureUrl, src => src.PictureUrl);
         
+        TypeAdapterConfig<Event, AdminEventDto>
+            .NewConfig()
+            .Map(dest => dest.StartDate, src => src.DateRange.Start)
+            .Map(dest => dest.EndDate, src => src.DateRange.End)
+            .Map(dest => dest.FullLocation, src => $"{src.Location.Address}, {src.Location.City}, {src.Location.Country}")
+            .Map(dest => dest.CategoryName, src => src.Category.Name);
+
+        TypeAdapterConfig<PagedResult<Event>, PagedResult<AdminEventDto>>
+            .NewConfig()
+            .Map(dest => dest.Items, src => src.Items.Adapt<List<AdminEventDto>>())
+            .Map(dest => dest.TotalCount, src => src.TotalCount)
+            .Map(dest => dest.Page, src => src.Page)
+            .Map(dest => dest.PageSize, src => src.PageSize);
+
         TypeAdapterConfig<PagedResult<Event>, PagedResult<EventMiniDto>>
             .NewConfig()
             .Map(dest => dest.Items, src => src.Items.Adapt<List<EventMiniDto>>())

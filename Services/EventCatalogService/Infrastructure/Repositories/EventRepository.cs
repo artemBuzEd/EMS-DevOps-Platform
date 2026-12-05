@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Text.RegularExpressions;
 using Domain.Entities;
 using Domain.Helpers;
 using Domain.Interfaces;
@@ -133,6 +134,38 @@ public class EventRepository : IEventRepository
             .Limit(pageSize)
             .ToListAsync();
         
+        return new PagedResult<Event>(events, (int)totalCount, page, pageSize);
+    }
+
+    public async Task<PagedResult<Event>> GetAdminEventsAsync(string? search, string? categoryName, string? organizerId,
+        int page, int pageSize, CancellationToken cancellationToken)
+    {
+        var filterBuilder = Builders<Event>.Filter;
+        var filter = filterBuilder.Empty;
+
+        if (search is not null)
+        {
+            var text = new BsonRegularExpression(Regex.Escape(search), "i");
+            filter &= filterBuilder.Or(
+                filterBuilder.Regex(e => e.Title, text),
+                filterBuilder.Regex(e => e.Description, text));
+        }
+
+        if (categoryName is not null)
+            filter &= filterBuilder.Eq(e => e.Category.Name, categoryName);
+
+        if (organizerId is not null)
+            filter &= filterBuilder.Eq(e => e.OrganizerId, organizerId);
+
+        var totalCount = await _context.Events.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
+
+        var events = await _context.Events
+            .Find(filter)
+            .Sort(Builders<Event>.Sort.Descending(e => e.CreatedAt).Ascending(e => e.Id))
+            .Skip((page - 1) * pageSize)
+            .Limit(pageSize)
+            .ToListAsync(cancellationToken);
+
         return new PagedResult<Event>(events, (int)totalCount, page, pageSize);
     }
 

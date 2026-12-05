@@ -3,6 +3,7 @@ using Application.DTOs;
 using Application.Events.Commands.CreateEvent;
 using Application.Events.Commands.DeleteEvent;
 using Application.Events.Commands.UpdateEvent;
+using Application.Events.Queries.GetAdminEventsQuery;
 using Application.Events.Queries.GetEventOverviewCountsQuery;
 using Application.Events.Queries.GetAllEventsByDateRangeQuery;
 using Application.Events.Queries.GetAllEventsQuery;
@@ -52,6 +53,28 @@ public class EventsController : BaseApiController
     {
         var query = new GetCategoryNamesQuery();
         return await HandleRequest<GetCategoryNamesQuery, IEnumerable<string>>(query, cancellationToken);
+    }
+
+    [Authorize(Roles = "admin")]
+    [HttpGet("admin")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> GetAdminEvents(
+        [FromQuery] string? search,
+        [FromQuery] string? category,
+        [FromQuery] string? organizerId,
+        [FromQuery] int? page,
+        [FromQuery] int? pageSize,
+        CancellationToken cancellationToken)
+    {
+        var query = new GetAdminEventsQuery(search, category, organizerId, page ?? 1, pageSize ?? 20);
+        try
+        {
+            return Ok(await Mediator.Send(query, cancellationToken));
+        }
+        catch (FluentValidation.ValidationException ex)
+        {
+            return BadRequest(new { message = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage)) });
+        }
     }
 
     [Authorize(Roles = "admin")]

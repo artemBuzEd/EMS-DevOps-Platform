@@ -1,5 +1,6 @@
 import type {
   AdminComment,
+  AdminEvent,
   AdminOverview,
   AdminUser,
   Comment,
@@ -265,6 +266,17 @@ async function problemMessage(res: Response): Promise<string> {
   if (res.status === 401) return "Your session has expired. Sign in again.";
   if (res.status === 403) return "You’re not authorized to manage users.";
   return `The request failed (${res.status}).`;
+}
+
+// query is the filters and page as they appear in the page url
+export async function getAdminEvents(query: string, signal?: AbortSignal): Promise<PagedResult<AdminEvent>> {
+  const res = await authedFetch(`${BASE_URL}/api/events/admin?${query}`, {
+    signal,
+    cache: "no-store",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) throw new ApiError(res.status, `GET admin events failed (${res.status})`);
+  return (await res.json()) as PagedResult<AdminEvent>;
 }
 
 export async function getAdminComments(

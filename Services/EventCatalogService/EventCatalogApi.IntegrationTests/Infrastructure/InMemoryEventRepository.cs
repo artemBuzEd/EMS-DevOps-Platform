@@ -65,6 +65,26 @@ public class InMemoryEventRepository : IEventRepository
     public Task<PagedResult<Event>> GetPagedEventsAsync(int page, int pageSize, string? categoryName) =>
         Task.FromResult(new PagedResult<Event>(_store.Values.ToList(), _store.Count, page, pageSize));
 
+    // plain string matching stands in for the mongo regex query
+    public Task<PagedResult<Event>> GetAdminEventsAsync(string? search, string? categoryName, string? organizerId,
+        int page, int pageSize, CancellationToken cancellationToken)
+    {
+        var matches = _store.Values.Where(e =>
+            (search is null
+                || e.Title.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || e.Description.Contains(search, StringComparison.OrdinalIgnoreCase))
+            && (categoryName is null || e.Category.Name == categoryName)
+            && (organizerId is null || e.OrganizerId == organizerId))
+            .ToList();
+        var items = matches
+            .OrderByDescending(e => e.CreatedAt)
+            .ThenBy(e => e.Id, StringComparer.Ordinal)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToList();
+        return Task.FromResult(new PagedResult<Event>(items, matches.Count, page, pageSize));
+    }
+
     public Task<IEnumerable<Event>> GetByIdsAsync(IEnumerable<string> ids)
     {
         var parsedIds = ids.Select(id => ObjectId.Parse(id).ToString()).ToHashSet();

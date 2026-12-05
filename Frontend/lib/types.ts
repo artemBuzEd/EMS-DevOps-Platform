@@ -197,6 +197,18 @@ export interface AdminUser {
   isSuspended: boolean;
 }
 
+// row of the admin event list
+export interface AdminEvent {
+  id: string;
+  title: string;
+  categoryName: string;
+  organizerId: string;
+  startDate: string;
+  endDate: string;
+  fullLocation: string;
+  createdAt: string;
+}
+
 // GET /api/aggregator/admin/comments -> PagedResult<AdminComment>
 export interface AdminComment {
   id: number;

@@ -12,7 +12,7 @@ const sections: { label: string; href?: string }[] = [
   { label: "Overview", href: "/admin" },
   { label: "Comments", href: "/admin/comments" },
   { label: "Users", href: "/admin/users" },
-  { label: "Events" },
+  { label: "Events", href: "/admin/events" },
   { label: "Venues" },
   { label: "Moderation policy" },
 ];
