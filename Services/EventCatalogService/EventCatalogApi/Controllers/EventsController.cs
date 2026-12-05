@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Application.DTOs;
 using Application.Events.Commands.CreateEvent;
 using Application.Events.Commands.DeleteEvent;
@@ -177,7 +178,28 @@ public class EventsController : BaseApiController
     [HttpDelete("{id}")]
     public async Task<IActionResult> DeleteEvent(string id, CancellationToken cancellationToken = default)
     {
-        var command = new DeleteEventCommand(id);
+        string? reason = null;
+        string? adminSubject = null;
+        if (User.IsInRole("admin"))
+        {
+            try
+            {
+                var request = await Request.ReadFromJsonAsync<DeleteEventRequest>(cancellationToken);
+                reason = request?.Reason?.Trim();
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+            {
+                return BadRequest(new { message = "A reason is required to delete an event." });
+            }
+
+            if (string.IsNullOrWhiteSpace(reason))
+                return BadRequest(new { message = "A reason is required to delete an event." });
+            if (reason.Length > 500)
+                return BadRequest(new { message = "The reason must be 500 characters or fewer." });
+            adminSubject = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        }
+
+        var command = new DeleteEventCommand(id, reason, adminSubject);
         return await HandleDeleteCommand<DeleteEventCommand>(command, cancellationToken);
     }
 

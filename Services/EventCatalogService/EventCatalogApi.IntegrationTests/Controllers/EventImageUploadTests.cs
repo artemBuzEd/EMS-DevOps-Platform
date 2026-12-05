@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using EventCatalogApi.IntegrationTests.Helpers;
 using EventCatalogApi.IntegrationTests.Infrastructure;
 using FluentAssertions;
@@ -191,7 +192,11 @@ public class EventImageUploadTests : IClassFixture<CustomWebApplicationFactory>,
         var diskPath = Path.Combine(_factory.TestUploadPath, entity.PictureUrl!["/uploads/".Length..]);
         File.Exists(diskPath).Should().BeTrue();
 
-        var response = await _client.DeleteAsync($"/api/events/{entity.Id}");
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"/api/events/{entity.Id}")
+        {
+            Content = JsonContent.Create(new { reason = "Remove event with its image" })
+        };
+        var response = await _client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
         File.Exists(diskPath).Should().BeFalse();

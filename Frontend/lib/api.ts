@@ -10,6 +10,7 @@ import type {
   EventAttendee,
   EventCatalogEvent,
   EventDetails,
+  EventDependents,
   EventListItem,
   EventWithOrganizer,
   Organizer,
@@ -277,6 +278,46 @@ export async function getAdminEvents(query: string, signal?: AbortSignal): Promi
   });
   if (!res.ok) throw new ApiError(res.status, `GET admin events failed (${res.status})`);
   return (await res.json()) as PagedResult<AdminEvent>;
+}
+
+export async function getEventDependents(eventId: string, signal?: AbortSignal): Promise<EventDependents> {
+  const res = await authedFetch(`${BASE_URL}/api/users/admin/events/${encodeURIComponent(eventId)}/dependents`, {
+    signal,
+    cache: "no-store",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) throw new ApiError(res.status, `Couldn’t load event dependents (${res.status}).`);
+  const counts = (await res.json()) as Partial<EventDependents> | null;
+  if (!counts || typeof counts.comments !== "number" || typeof counts.calendarEntries !== "number" ||
+      !Number.isSafeInteger(counts.comments) || !Number.isSafeInteger(counts.calendarEntries) ||
+      counts.comments < 0 || counts.calendarEntries < 0) {
+    throw new Error("Event dependent counts are unavailable.");
+  }
+  return { comments: counts.comments, calendarEntries: counts.calendarEntries };
+}
+
+export async function deleteAdminEvent(eventId: string, reason: string): Promise<void> {
+  const res = await authedFetch(`${BASE_URL}/api/events/${encodeURIComponent(eventId)}`, {
+    method: "DELETE",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
+  });
+  if (!res.ok) {
+    let message = res.status === 403
+      ? "You’re not authorized to delete this event."
+      : `Couldn’t delete the event (${res.status}).`;
+    const responseText = await res.text();
+    try {
+      const body = JSON.parse(responseText) as { message?: unknown; detail?: unknown } | null;
+      if (!body) throw new Error("Empty response");
+      if (typeof body.message === "string" && body.message) message = body.message;
+      else if (typeof body.detail === "string" && body.detail) message = body.detail;
+    } catch {
+      if ((res.status === 400 || res.status === 403) && responseText &&
+          res.headers.get("content-type")?.includes("text/plain")) message = responseText;
+    }
+    throw new ApiError(res.status, message);
+  }
 }
 
 export async function getAdminComments(

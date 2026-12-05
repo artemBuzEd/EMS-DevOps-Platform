@@ -9,7 +9,7 @@ namespace EventCatalogApi.IntegrationTests.Infrastructure;
 
 public class InMemoryEventRepository : IEventRepository
 {
-    private readonly ConcurrentDictionary<string, Event> _store = new();
+    private readonly ConcurrentDictionary<string, Event> _store = new(StringComparer.OrdinalIgnoreCase);
 
     public void Reset() => _store.Clear();
 

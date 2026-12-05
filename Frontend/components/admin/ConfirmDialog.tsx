@@ -42,11 +42,13 @@ export function ConfirmDialog({
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const normalizedName = requiredName?.replace(/\r\n?/g, "\n");
+  const multilineName = normalizedName?.includes("\n") ?? false;
   const needsText = reason?.kind === "text" ||
     (reason?.kind === "choice" && reason.noteFor !== undefined && choice === reason.noteFor);
   const valid = (reason?.kind !== "choice" || choice !== "") &&
     (!needsText || text.trim() !== "") &&
-    (requiredName === undefined || name === requiredName);
+    (normalizedName === undefined || name === normalizedName);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -124,17 +126,29 @@ export function ConfirmDialog({
         {requiredName !== undefined && (
           <div>
             <label htmlFor={`${id}-name`} className="mb-2 block text-sm text-on-surface-variant">
-              Type <strong className="break-words text-on-surface">{requiredName}</strong> to confirm
+              Type <strong className="whitespace-pre-wrap break-words text-on-surface">{normalizedName}</strong> to confirm
             </label>
-            <input
-              id={`${id}-name`}
-              className={inputClass(false)}
-              autoComplete="off"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              required
-              disabled={busy}
-            />
+            {multilineName ? (
+              <textarea
+                id={`${id}-name`}
+                className={inputClass(false)}
+                rows={3}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                required
+                disabled={busy}
+              />
+            ) : (
+              <input
+                id={`${id}-name`}
+                className={inputClass(false)}
+                autoComplete="off"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                required
+                disabled={busy}
+              />
+            )}
           </div>
         )}
         {error && <p role="alert" className="text-sm text-error">{error}</p>}

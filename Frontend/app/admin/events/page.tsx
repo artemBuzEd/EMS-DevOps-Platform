@@ -1,13 +1,14 @@
 "use client";
 
-import { Suspense, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { inputClass, labelClass } from "@/components/events/create/formStyles";
 import { Chip } from "@/components/primitives";
-import { ApiError, getAdminEvents, getCategories } from "@/lib/api";
+import { ApiError, deleteAdminEvent, getAdminEvents, getCategories, getEventDependents } from "@/lib/api";
 import { formatShortDate } from "@/lib/format";
-import type { AdminEvent, PagedResult } from "@/lib/types";
+import type { AdminEvent, EventDependents, PagedResult } from "@/lib/types";
 import { useResource } from "@/lib/useResource";
 
 const PATH = "/admin/events";
@@ -56,6 +57,37 @@ function Events() {
   const queryString = queryFor(filters, params.get("page"));
   const events = useResource(async (signal) => ({ queryString, page: await getAdminEvents(queryString, signal) }), [queryString]);
   const stale = events.status === "ready" && events.data.queryString !== queryString;
+  const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<{ event: AdminEvent; dependents: EventDependents | null } | null>(null);
+  const [feedback, setFeedback] = useState("");
+  const feedbackRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (feedback && dialog === null) feedbackRef.current?.focus();
+  }, [feedback, dialog]);
+
+  async function prepareDelete(event: AdminEvent) {
+    setFeedback("");
+    setCheckingId(event.id);
+    let dependents: EventDependents | null = null;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error("Dependent counts timed out."));
+      }, 5000);
+    });
+    try {
+      dependents = await Promise.race([getEventDependents(event.id, controller.signal), timeout]);
+    } catch {
+      // the event can still be deleted when the counts are unavailable
+    } finally {
+      clearTimeout(timer);
+    }
+    setDialog({ event, dependents });
+    setCheckingId(null);
+  }
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -86,6 +118,7 @@ function Events() {
           <Link href={PATH} onClick={(event) => event.currentTarget.closest("form")?.reset()} className={secondaryButton}>Clear</Link>
         </div>
       </form>
+      {feedback && <p ref={feedbackRef} role="status" tabIndex={-1} className="mt-4 text-sm text-on-surface">{feedback}</p>}
       {(events.status === "loading" || stale) && <Loading />}
       {events.status === "error" && (
         <div role="alert" className="mt-6 rounded-[var(--radius-card)] border border-white/[0.08] bg-surface-lowest p-6">
@@ -98,7 +131,27 @@ function Events() {
           )}
         </div>
       )}
-      {events.status === "ready" && !stale && <Results data={events.data.page} filters={filters} />}
+      {events.status === "ready" && !stale && (
+        <Results data={events.data.page} filters={filters} checkingId={checkingId} onDelete={prepareDelete} />
+      )}
+      {dialog && (
+        <ConfirmDialog
+          title="Delete event"
+          description={dialog.dependents
+            ? `${dialog.dependents.comments} comments and ${dialog.dependents.calendarEntries} calendar entries will remain orphaned.`
+            : "Couldn’t fetch the number of comments and calendar entries that will remain orphaned."}
+          confirmLabel="Delete event"
+          pendingLabel="Deleting…"
+          reason={{ kind: "text", label: "Reason" }}
+          requiredName={dialog.event.title}
+          onClose={() => setDialog(null)}
+          onConfirm={async ({ text }) => {
+            await deleteAdminEvent(dialog.event.id, text);
+            setFeedback(`${dialog.event.title} was deleted.`);
+            events.retry();
+          }}
+        />
+      )}
     </>
   );
 }
@@ -119,7 +172,12 @@ function CategorySelect({ current }: { current: string }) {
   );
 }
 
-function Results({ data: { items, totalCount, page, pageSize }, filters }: { data: PagedResult<AdminEvent>; filters: Filters }) {
+function Results({ data: { items, totalCount, page, pageSize }, filters, checkingId, onDelete }: {
+  data: PagedResult<AdminEvent>;
+  filters: Filters;
+  checkingId: string | null;
+  onDelete: (event: AdminEvent) => void;
+}) {
   const filtered = Boolean(filters.search || filters.category || filters.organizerId);
   if (totalCount === 0) {
     return <p role="status" className="mt-6 text-sm text-on-surface-variant">{filtered ? "No events match these filters." : "No events yet."}</p>;
@@ -132,7 +190,7 @@ function Results({ data: { items, totalCount, page, pageSize }, filters }: { dat
         <p className="mt-4 text-sm text-on-surface-variant">There’s nothing on this page. <Link href={hrefFor(filters)} className={textLink}>Go to the first page</Link></p>
       ) : (
         <ul className="mt-3 grid gap-3">
-          {items.map((event) => <EventRow key={event.id} event={event} />)}
+          {items.map((event) => <EventRow key={event.id} event={event} checkingId={checkingId} onDelete={onDelete} />)}
         </ul>
       )}
       <nav aria-label="Event pages" className="mt-6 flex flex-wrap items-center justify-between gap-3">
@@ -144,12 +202,25 @@ function Results({ data: { items, totalCount, page, pageSize }, filters }: { dat
   );
 }
 
-function EventRow({ event }: { event: AdminEvent }) {
+function EventRow({ event, checkingId, onDelete }: {
+  event: AdminEvent;
+  checkingId: string | null;
+  onDelete: (event: AdminEvent) => void;
+}) {
   return (
     <li className="min-w-0 rounded-[var(--radius-card)] border border-white/[0.08] bg-surface-lowest p-5">
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         <Link href={`/events/${encodeURIComponent(event.id)}`} className={`min-w-0 break-words text-sm font-medium text-primary ${textLink}`}>{event.title}</Link>
         <Chip>{event.categoryName}</Chip>
+        <button
+          type="button"
+          onClick={() => { if (checkingId === null) onDelete(event); }}
+          aria-disabled={checkingId !== null}
+          aria-label={`Delete ${event.title}`}
+          className={`${secondaryButton} ml-auto aria-disabled:opacity-50`}
+        >
+          {checkingId === event.id ? "Checking…" : "Delete"}
+        </button>
       </div>
       <dl className="mt-3 grid gap-x-6 gap-y-2 text-xs text-on-surface-variant sm:grid-cols-2 lg:grid-cols-4">
         <div className="min-w-0">

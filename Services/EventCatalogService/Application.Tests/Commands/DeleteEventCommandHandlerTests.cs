@@ -5,6 +5,8 @@ using Domain.Entities;
 using Domain.Interfaces;
 using FluentAssertions;
 using Moq;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Application.Tests.Commands;
 
@@ -18,7 +20,8 @@ public class DeleteEventCommandHandlerTests
     {
         _repoMock = new Mock<IEventRepository>();
         _fileStorageMock = new Mock<IFileStorage>();
-        _handler = new DeleteEventCommandHandler(_repoMock.Object, _fileStorageMock.Object);
+        _handler = new DeleteEventCommandHandler(_repoMock.Object, _fileStorageMock.Object,
+            NullLogger<DeleteEventCommandHandler>.Instance, new MemoryCache(new MemoryCacheOptions()));
     }
 
     [Fact]

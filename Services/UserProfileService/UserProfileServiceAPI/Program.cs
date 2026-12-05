@@ -93,6 +93,7 @@ builder.Services.AddScoped<IUserCommentService, UserCommentService>();
 builder.Services.AddScoped<IUserProfileService, UserProfileService>();
 builder.Services.AddScoped<IUserEventCalendarService, UserEventCalendarService>();
 builder.Services.AddScoped<IAdminOverviewService, AdminOverviewService>();
+builder.Services.AddScoped<IAdminEventDependentsService, AdminEventDependentsService>();
 builder.Services.AddScoped<IAdminCommentService, AdminCommentService>();
 builder.Services.AddScoped<IAdminUserService, AdminUserService>();
 //Validation

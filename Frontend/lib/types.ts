@@ -209,6 +209,11 @@ export interface AdminEvent {
   createdAt: string;
 }
 
+export interface EventDependents {
+  comments: number;
+  calendarEntries: number;
+}
+
 // GET /api/aggregator/admin/comments -> PagedResult<AdminComment>
 export interface AdminComment {
   id: number;
