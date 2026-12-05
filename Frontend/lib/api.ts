@@ -7,6 +7,7 @@ import type {
   CommentModerationResult,
   CreateEventCalendarRequest,
   CreateEventRequest,
+  CreateVenueRequest,
   EventAttendee,
   EventCatalogEvent,
   EventDetails,
@@ -27,7 +28,7 @@ const BASE_URL =
 
 class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, readonly fieldErrors?: Record<string, string[]>) {
     super(message);
     this.status = status;
     this.name = "ApiError";
@@ -441,6 +442,21 @@ export function getCategories(signal?: AbortSignal): Promise<string[]> {
 // the browser-facing path is the lowercase `venues` form.
 export function getAllVenues(signal?: AbortSignal): Promise<Venue[]> {
   return getJson<Venue[]>("/api/venues/GetAllVenues", signal);
+}
+
+export async function createVenue(body: CreateVenueRequest): Promise<Venue> {
+  const res = await authedFetch(`${BASE_URL}/api/venues/PostVenue`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(body),
+  }, { redirectOnUnauthorized: false });
+  if (!res.ok) {
+    const problem = res.status === 400
+      ? (await res.json().catch(() => null)) as { errors?: Record<string, string[]> } | null
+      : null;
+    throw new ApiError(res.status, `POST venue failed (${res.status})`, problem?.errors);
+  }
+  return (await res.json()) as Venue;
 }
 
 // POST /api/events -> 201 { id }. Requires the CanCreateEvent policy, so it goes

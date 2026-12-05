@@ -7,7 +7,7 @@ public class Venue
     public string address { get; set; }
     public string city { get; set; }
     public string country { get; set; }
-    public decimal latitude { get; set; }
-    public decimal longitude { get; set; }
+    public decimal? latitude { get; set; }
+    public decimal? longitude { get; set; }
    public int? capacity { get; set; }
 }

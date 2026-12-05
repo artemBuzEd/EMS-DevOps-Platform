@@ -145,17 +145,18 @@ export default function VenuesMap({
     const bounds = new maplibregl.LngLatBounds();
     let count = 0;
     for (const v of venues) {
-      if (!isValidCoord(v.latitude, v.longitude)) continue;
+      const { latitude, longitude } = v;
+      if (latitude == null || longitude == null || !isValidCoord(latitude, longitude)) continue;
       const { root, dot } = createMarker(v.name);
       root.addEventListener("click", (e) => {
         e.stopPropagation();
         onSelectRef.current(v.id);
       });
       const marker = new maplibregl.Marker({ element: root, anchor: "center" })
-        .setLngLat([v.longitude, v.latitude])
+        .setLngLat([longitude, latitude])
         .addTo(map);
       markersRef.current.set(v.id, { marker, root, dot });
-      bounds.extend([v.longitude, v.latitude]);
+      bounds.extend([longitude, latitude]);
       count++;
     }
 
@@ -176,9 +177,11 @@ export default function VenuesMap({
     const map = mapRef.current;
     if (!map || selectedId == null) return;
     const v = venues.find((x) => x.id === selectedId);
-    if (v && isValidCoord(v.latitude, v.longitude)) {
+    const latitude = v?.latitude;
+    const longitude = v?.longitude;
+    if (latitude != null && longitude != null && isValidCoord(latitude, longitude)) {
       map.flyTo({
-        center: [v.longitude, v.latitude],
+        center: [longitude, latitude],
         zoom: 13,
         duration: 800,
         essential: true,

@@ -6,13 +6,16 @@
 export const labelClass =
   "mb-2 block font-mono text-[12px] font-medium uppercase tracking-[0.05em] text-white/60";
 
-export function inputClass(invalid: boolean): string {
+export function inputClass(
+  invalid: boolean,
+  focusClass = "focus:border-secondary-container focus:ring-secondary-container/10",
+): string {
   return [
     "w-full rounded border bg-[#121214] px-3 py-2.5 text-sm text-on-surface",
     "placeholder:text-muted focus:outline-none focus:ring-2 disabled:opacity-50",
     invalid
       ? "border-error focus:border-error focus:ring-error/10"
-      : "border-white/10 focus:border-secondary-container focus:ring-secondary-container/10",
+      : `border-white/10 ${focusClass}`,
   ].join(" ");
 }
 

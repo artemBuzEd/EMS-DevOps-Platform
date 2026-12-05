@@ -1,7 +1,9 @@
+using System.Security.Claims;
 using EMS.DAL.ADO.NET.Entities;
 using EMS.DAL.ADO.NET.Repositories.Contracts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using RegistrationService.DTOs;
 using VenueService.DTOs;
 
 namespace VenueService.Controllers;
@@ -85,32 +87,58 @@ public class VenueController : ControllerBase
     
     [Authorize(Roles = "organizer,admin")]
     [HttpPost("PostVenue")]
-    public async Task<ActionResult> PostVenueAsync([FromBody] Venue @venue)
+    public async Task<ActionResult> PostVenueAsync([FromBody] CreateVenueRequest? request)
     {
+        if (request is null)
+            return ValidationProblem(detail: "A venue is required.");
+
+        var venue = new Venue
+        {
+            name = ValidateAndTrimVenueText(request.Name, nameof(Venue.name), 150),
+            address = ValidateAndTrimVenueText(request.Address, nameof(Venue.address), 200),
+            city = ValidateAndTrimVenueText(request.City, nameof(Venue.city), 50),
+            country = ValidateAndTrimVenueText(request.Country, nameof(Venue.country), 50),
+            latitude = request.Latitude,
+            longitude = request.Longitude,
+            capacity = request.Capacity
+        };
+
+        if (request.Latitude is < -90 or > 90)
+            ModelState.AddModelError(nameof(Venue.latitude), "Enter a latitude between -90 and 90.");
+        if (request.Longitude is < -180 or > 180)
+            ModelState.AddModelError(nameof(Venue.longitude), "Enter a longitude between -180 and 180.");
+        if (request.Capacity is <= 0)
+            ModelState.AddModelError(nameof(Venue.capacity), "Enter a whole number from 1 to 2,147,483,647.");
+
+        if (!ModelState.IsValid)
+            return ValidationProblem(ModelState);
+
         try
         {
-            if (@venue == null)
-            {
-                _logger.LogError("Venue object sent from client is null");
-                return BadRequest("Venue object sent from client is null");
-            }
-
-            if (!ModelState.IsValid)
-            {
-                _logger.LogError("venue object sent from client is invalid");
-                return BadRequest("venue object sent from client is invalid");
-            }
-
-            var created_id = await _uow.VenueRepository.AddAsync(@venue);
-            var createdVenue = await _uow.VenueRepository.GetByIdAsync(created_id);
+            var createdId = await _uow.VenueRepository.AddAsync(venue);
+            var createdVenue = await _uow.VenueRepository.GetByIdAsync(createdId);
             _uow.Commit();
-            return CreatedAtRoute("GetVenuesById", new { id = createdVenue.id }, createdVenue);
+            _logger.LogInformation("Created venue {VenueId} by {ActorId}.", createdId, User.FindFirstValue(ClaimTypes.NameIdentifier));
+            return CreatedAtRoute("GetVenuesById", new { id = createdId }, createdVenue);
         }
         catch (Exception ex)
         {
-            _logger.LogError($"FAILED POST Venue in PostVenueAsync(): {ex.Message}");
+            _logger.LogError(ex, "Failed to create venue.");
             return StatusCode(500);
         }
+    }
+
+    private string ValidateAndTrimVenueText(string? value, string field, int maxLength)
+    {
+        var text = value?.Trim() ?? string.Empty;
+        if (text.Length == 0)
+            ModelState.AddModelError(field, "This field is required.");
+        else if (text.EnumerateRunes().Count() > maxLength)
+            ModelState.AddModelError(field, $"Use at most {maxLength} characters.");
+        else if (text.Contains('\0'))
+            ModelState.AddModelError(field, "Remove the null character.");
+
+        return text;
     }
 
     [AllowAnonymous]

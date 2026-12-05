@@ -27,8 +27,9 @@ export function VenueCard({
   const address = venue
     ? [venue.address, venue.city, venue.country].filter(Boolean).join(", ")
     : fallbackLocation;
-  const hasCoords =
-    venue != null && isValidCoord(venue.latitude, venue.longitude);
+  const latitude = venue?.latitude;
+  const longitude = venue?.longitude;
+  const hasCoords = latitude != null && longitude != null && isValidCoord(latitude, longitude);
 
   return (
     <Card>
@@ -46,8 +47,8 @@ export function VenueCard({
 
       {hasCoords ? (
         <VenueMap
-          latitude={venue!.latitude}
-          longitude={venue!.longitude}
+          latitude={latitude}
+          longitude={longitude}
           name={name}
         />
       ) : (

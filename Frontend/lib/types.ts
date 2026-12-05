@@ -15,15 +15,18 @@ export interface AggregatedEvent {
   pictureUrl: string | null;
 }
 
-export interface Venue {
-  id: number;
+export interface CreateVenueRequest {
   name: string;
   address: string;
   city: string;
   country: string;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   capacity: number | null;
+}
+
+export interface Venue extends CreateVenueRequest {
+  id: number;
 }
 
 // Nested author on a comment. Null when the commenter's profile can't be

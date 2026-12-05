@@ -25,11 +25,12 @@ function withBearer(init: RequestInit | undefined): RequestInit {
 export async function authedFetch(
   input: RequestInfo | URL,
   init?: RequestInit,
+  { redirectOnUnauthorized = true }: { redirectOnUnauthorized?: boolean } = {},
 ): Promise<Response> {
   try {
     await keycloak.updateToken(30);
   } catch {
-    keycloak.login();
+    if (redirectOnUnauthorized) keycloak.login();
     throw new SessionExpiredError();
   }
 
@@ -39,11 +40,11 @@ export async function authedFetch(
     try {
       await keycloak.updateToken(-1); // force a refresh
     } catch {
-      keycloak.login();
+      if (redirectOnUnauthorized) keycloak.login();
       throw new SessionExpiredError();
     }
     res = await fetch(input, withBearer(init));
-    if (res.status === 401) {
+    if (res.status === 401 && redirectOnUnauthorized) {
       keycloak.login(); // still rejected — re-authenticate (no further retry)
     }
   }

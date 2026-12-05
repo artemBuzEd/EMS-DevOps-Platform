@@ -10,7 +10,25 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 
-builder.Services.AddControllers();
+builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
+{
+    var createResponse = options.InvalidModelStateResponseFactory;
+    options.InvalidModelStateResponseFactory = context =>
+    {
+        foreach (var (path, entry) in context.ModelState.Where(pair => pair.Key.StartsWith("$.", StringComparison.Ordinal)).ToArray())
+        {
+            if (entry is null)
+                continue;
+
+            var field = path[2..].ToLowerInvariant();
+            foreach (var error in entry.Errors)
+                context.ModelState.TryAddModelError(field, string.IsNullOrEmpty(error.ErrorMessage) ? "Enter a valid value." : error.ErrorMessage);
+            context.ModelState.Remove(path);
+        }
+
+        return createResponse(context);
+    };
+});
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
