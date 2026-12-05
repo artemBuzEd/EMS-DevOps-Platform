@@ -72,7 +72,8 @@ public class AggregatorGrpcService
         return response.Events.ToDictionary(e => e.Id, e => e.Title);
     }
 
-    public async Task<Dictionary<string, EventBasicInfoResponse>> GetEventBasicInfoByIds(IEnumerable<string> eventIds)
+    public async Task<Dictionary<string, EventBasicInfoResponse>> GetEventBasicInfoByIds(
+        IEnumerable<string> eventIds, DateTime deadline)
     {
         var distinctIds = eventIds.Distinct().ToList();
         if (distinctIds.Count == 0)
@@ -83,7 +84,7 @@ public class AggregatorGrpcService
         var request = new GetEventsByIdsRequest();
         request.EventIds.AddRange(distinctIds);
         
-        var response = await _eventClient.GetEventsByIdsAsync(request);
+        var response = await _eventClient.GetEventsByIdsAsync(request, deadline: deadline);
         return response.Events.ToDictionary(e => e.Id, e => e, StringComparer.OrdinalIgnoreCase);
     }
 

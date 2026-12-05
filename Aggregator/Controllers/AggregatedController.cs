@@ -15,6 +15,7 @@ public class AggregatedController : ControllerBase
     private readonly ILogger<AggregatedController> _logger;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly AggregatorGrpcService _grpcService;
+    private static readonly TimeSpan EventLookupTimeout = TimeSpan.FromSeconds(5);
 
     public AggregatedController(ILogger<AggregatedController> logger, IHttpClientFactory httpClientFactory, AggregatorGrpcService grpcService)
     {
@@ -108,35 +109,31 @@ public class AggregatedController : ControllerBase
                 return NotFound($"User {userId} not found");
             }
 
-            var calendars = await calendarTask;
-            var comments = await commentsTask;
+            var calendars = (await calendarTask).ToList();
+            var comments = (await commentsTask).ToList();
             
-            var eventsBasicInfos = new Dictionary<string, EventBasicInfoResponse>();
-            try
+            var eventsBasicInfos = await GetEventInfosAsync(userId, comments, calendars);
+            if (eventsBasicInfos is not null)
             {
-                var allEventsIds = comments.Select(c => c.event_id)
-                    .Concat(calendars.Select(c => c.event_id)).Distinct();
-                eventsBasicInfos = await _grpcService.GetEventBasicInfoByIds(allEventsIds);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error fetching event titles for user {UserId} [{Message}]", userId, ex.Message);
+                comments = comments.Where(c => eventsBasicInfos.ContainsKey(c.event_id)).ToList();
+                calendars = calendars.Where(c => eventsBasicInfos.ContainsKey(c.event_id)).ToList();
             }
 
             var enrichedComments = comments.Select(comment => new UserCommentDto
             {
                 CommentId = comment.id,
                 EventId = comment.event_id,
-                EventTitle = eventsBasicInfos.TryGetValue(comment.event_id, out var info) ? info.Title : null,
+                EventTitle = eventsBasicInfos is not null && eventsBasicInfos.TryGetValue(comment.event_id, out var info) ? info.Title : null,
                 CommentText = comment.comment,
                 Rating = comment.rating,
                 CreatedAt = comment.added_at,
                 IsChanged = comment.is_changed
             });
 
-            var enrichedCalendars = calendars.Select(calendar => 
+            var enrichedCalendars = calendars.Select(calendar =>
             {
-                eventsBasicInfos.TryGetValue(calendar.event_id, out var eventInfo);
+                EventBasicInfoResponse? eventInfo = null;
+                eventsBasicInfos?.TryGetValue(calendar.event_id, out eventInfo);
 
                 return new UserCalendarDto()
                 {
@@ -166,6 +163,26 @@ public class AggregatedController : ControllerBase
             return StatusCode(500, "Internal server error");
         }
     }
+
+    // Null means EventCatalog could not be asked
+    private async Task<Dictionary<string, EventBasicInfoResponse>?> GetEventInfosAsync(
+        string userId, List<CommentDto> comments, List<CalendarDto> calendars)
+    {
+        var eventIds = comments.Select(c => c.event_id).Concat(calendars.Select(c => c.event_id)).Distinct().ToList();
+        if (eventIds.Count == 0)
+            return new Dictionary<string, EventBasicInfoResponse>();
+
+        try
+        {
+            return await _grpcService.GetEventBasicInfoByIds(eventIds, DateTime.UtcNow.Add(EventLookupTimeout));
+        }
+        catch (Exception ex) when (!HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Event lookup failed for user {UserId}, keeping every dashboard entry", userId);
+            return null;
+        }
+    }
+
     private async Task<UserProfileDto?> GetUserProfileAsync(string userId)
     {
         var client = _httpClientFactory.CreateClient("UserProfileService");
