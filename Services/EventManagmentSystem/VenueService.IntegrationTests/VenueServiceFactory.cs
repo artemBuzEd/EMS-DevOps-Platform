@@ -1,6 +1,8 @@
+using System.Data;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using EMS.DAL.ADO.NET.Repositories;
 using EMS.DAL.ADO.NET.Repositories.Contracts;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
@@ -11,10 +13,13 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
+using RegistrationService.Services;
 
 namespace VenueService.IntegrationTests;
 
-internal sealed class VenueServiceFactory(IVenueRepository repository) : WebApplicationFactory<Program>
+internal sealed class VenueServiceFactory(IVenueRepository repository, IUpcomingEventsChecker? upcomingEventsChecker = null,
+    IDbTransaction? transaction = null)
+    : WebApplicationFactory<Program>
 {
     public HttpClient CreateClientForRole(string? role)
     {
@@ -31,10 +36,14 @@ internal sealed class VenueServiceFactory(IVenueRepository repository) : WebAppl
         builder.ConfigureTestServices(services =>
         {
             services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, TestAuthHandler>("Test", _ => { });
-            var uow = new Mock<IUOW>();
-            uow.SetupGet(unit => unit.VenueRepository).Returns(repository);
             services.RemoveAll<IUOW>();
-            services.AddSingleton(uow.Object);
+            services.AddScoped<IUOW>(_ => new UOW(Mock.Of<IEventRepository>(), repository, Mock.Of<IUserRepository>(),
+                transaction ?? Mock.Of<IDbTransaction>()));
+            if (upcomingEventsChecker is not null)
+            {
+                services.RemoveAll<IUpcomingEventsChecker>();
+                services.AddSingleton(upcomingEventsChecker);
+            }
         });
     }
 

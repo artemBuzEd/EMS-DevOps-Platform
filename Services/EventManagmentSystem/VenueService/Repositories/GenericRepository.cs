@@ -40,11 +40,12 @@ public abstract class GenericRepository<T> :IGenericRepository<T> where T : clas
             return result;
         }
 
-        public async Task DeleteAsync(int id)
+        public async Task<bool> DeleteAsync(int id)
         {
-            await _sqlConnection.ExecuteAsync($"DELETE FROM {_tableName} WHERE Id=@Id", 
-                param: new { Id = id }, 
+            var deleted = await _sqlConnection.ExecuteAsync($"DELETE FROM {_tableName} WHERE Id=@Id",
+                param: new { Id = id },
                 transaction: _dbTransaction);
+            return deleted > 0;
         }
 
         public async Task<int> AddAsync(T t)

@@ -78,6 +78,7 @@ builder.Services.AddHttpClient("EventCatalogService", client =>
     .AddServiceDiscovery();
 
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton(TimeProvider.System);
 
 builder.Services.AddMediatR(config =>
 {

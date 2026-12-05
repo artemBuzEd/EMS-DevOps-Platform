@@ -3,8 +3,9 @@
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { inputClass, labelClass } from "@/components/events/create/formStyles";
-import { getAllVenues } from "@/lib/api";
+import { deleteVenue, getAllVenues } from "@/lib/api";
 import type { Venue } from "@/lib/types";
 import { useResource } from "@/lib/useResource";
 import { CreateVenueForm, indigoFocusClass, primaryActionClass, secondaryActionClass } from "./CreateVenueForm";
@@ -38,12 +39,18 @@ function Venues() {
   const requestedPage = Number(params.get("page") ?? "1");
   const venues = useResource(getAllVenues, []);
   const createButton = useRef<HTMLButtonElement>(null);
+  const deleteFeedback = useRef<HTMLParagraphElement>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [created, setCreated] = useState<Venue[]>([]);
   const [lastCreated, setLastCreated] = useState<Venue | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Venue | null>(null);
+  const [deletedIds, setDeletedIds] = useState(() => new Set<number>());
+  const [lastDeleted, setLastDeleted] = useState<Venue | null>(null);
 
   const createdIds = new Set(created.map((venue) => venue.id));
-  const existing = venues.status === "ready" ? venues.data.filter((venue) => !createdIds.has(venue.id)) : [];
+  const existing = venues.status === "ready"
+    ? venues.data.filter((venue) => !createdIds.has(venue.id) && !deletedIds.has(venue.id))
+    : [];
   const allVenues = [...created, ...existing];
   const query = search.toLowerCase();
   const matches = query
@@ -62,6 +69,10 @@ function Venues() {
     }
   }, [page, params, router, search, venues.status]);
 
+  useEffect(() => {
+    if (lastDeleted && deleteTarget === null) deleteFeedback.current?.focus();
+  }, [lastDeleted, deleteTarget]);
+
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const value = String(new FormData(event.currentTarget).get("search") ?? "").trim();
@@ -77,6 +88,14 @@ function Venues() {
     setCreated((current) => [venue, ...current]);
     setLastCreated(venue);
     closeCreate();
+  }
+
+  async function removeVenue(venue: Venue, reason: string) {
+    await deleteVenue(venue.id, reason);
+    setDeletedIds((current) => new Set(current).add(venue.id));
+    setCreated((current) => current.filter((item) => item.id !== venue.id));
+    setLastCreated((current) => current?.id === venue.id ? null : current);
+    setLastDeleted(venue);
   }
 
   return (
@@ -104,6 +123,11 @@ function Venues() {
               View venue
             </Link>
           )}
+        </p>
+      )}
+      {lastDeleted && (
+        <p ref={deleteFeedback} role="status" tabIndex={-1} className="mt-4 break-words text-sm text-lime">
+          {lastDeleted.name} was deleted.
         </p>
       )}
       {showCreate && <CreateVenueForm onCreated={addVenue} onCancel={closeCreate} />}
@@ -141,7 +165,10 @@ function Venues() {
             <p role="status" className="mt-6 font-mono text-xs text-on-surface-variant">
               {matches.length.toLocaleString()} {matches.length === 1 ? "venue" : "venues"}
             </p>
-            <VenueTable venues={visible} />
+            <VenueTable venues={visible} onDelete={(venue) => {
+              setLastDeleted(null);
+              setDeleteTarget(venue);
+            }} />
             {totalPages > 1 && (
               <nav aria-label="Venue pages" className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 {page > 1 ? (
@@ -156,14 +183,25 @@ function Venues() {
           </>
         )
       )}
+      {deleteTarget && (
+        <ConfirmDialog
+          title="Delete venue"
+          description={`Permanently delete ${deleteTarget.name}?`}
+          confirmLabel="Delete venue"
+          pendingLabel="Deleting…"
+          reason={{ kind: "text", label: "Reason (up to 500 characters)" }}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={({ text }) => removeVenue(deleteTarget, text)}
+        />
+      )}
     </section>
   );
 }
 
-function VenueTable({ venues }: { venues: Venue[] }) {
+function VenueTable({ venues, onDelete }: { venues: Venue[]; onDelete: (venue: Venue) => void }) {
   return (
     <div role="region" aria-label="Venue list" tabIndex={0} className="mt-3 overflow-x-auto rounded-[var(--radius-card)] border border-white/[0.08] bg-surface-lowest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo">
-      <table className="w-full min-w-[760px] table-fixed text-left text-sm">
+      <table className="w-full min-w-[860px] table-fixed text-left text-sm">
         <thead className="bg-surface-low text-xs text-on-surface-variant">
           <tr>
             <th scope="col" className="w-[22%] px-3 py-3 font-medium">Name</th>
@@ -172,6 +210,7 @@ function VenueTable({ venues }: { venues: Venue[] }) {
             <th scope="col" className="w-[12%] px-3 py-3 font-medium">Country</th>
             <th scope="col" className="w-28 px-3 py-3 text-right font-medium">Capacity</th>
             <th scope="col" className="w-44 px-3 py-3 font-medium">Coordinates</th>
+            <th scope="col" className="w-28 px-3 py-3 text-right font-medium">Actions</th>
           </tr>
         </thead>
         <tbody className="text-on-surface-variant">
@@ -183,6 +222,16 @@ function VenueTable({ venues }: { venues: Venue[] }) {
               <td className="break-words px-3 py-3">{venue.country}</td>
               <td className="break-words px-3 py-3 text-right tabular-nums">{venue.capacity?.toLocaleString() ?? "—"}</td>
               <td className="px-3 py-3 tabular-nums">{venue.latitude ?? "—"}, {venue.longitude ?? "—"}</td>
+              <td className="px-3 py-3 text-right">
+                <button
+                  type="button"
+                  aria-label={`Delete ${venue.name}`}
+                  onClick={() => onDelete(venue)}
+                  className={secondaryActionClass}
+                >
+                  Delete
+                </button>
+              </td>
             </tr>
           ))}
         </tbody>

@@ -3,7 +3,9 @@ using EMS.DAL.ADO.NET.Entities;
 using EMS.DAL.ADO.NET.Repositories.Contracts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using RegistrationService.DTOs;
+using RegistrationService.Services;
 using VenueService.DTOs;
 
 namespace VenueService.Controllers;
@@ -169,24 +171,44 @@ public class VenueController : ControllerBase
     
     [Authorize(Roles = "admin")]
     [HttpDelete("Delete/{id}")]
-    public async Task<ActionResult> DeleteAsync(int id)
+    public async Task<ActionResult> DeleteAsync(int id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] DeleteVenueRequest? request,
+        [FromServices] IUpcomingEventsChecker upcomingEventsChecker, CancellationToken cancellationToken)
     {
+        var reason = request?.Reason?.Trim();
+        if (string.IsNullOrEmpty(reason))
+            return BadRequest(new { message = "A reason is required to delete a venue." });
+        if (reason.Length > 500)
+            return BadRequest(new { message = "The reason must be 500 characters or fewer." });
+
         try
         {
-            var venueEntity = await _uow.VenueRepository.GetByIdAsync(id);
-            if (venueEntity == null)
-            {
-                _logger.LogError($"Venue object with {id} was not found in the database");
-                return NotFound($"Venue object with {id} was not found in the database");
-            }
+            if (await _uow.VenueRepository.GetByIdAsync(id) is null)
+                return NotFound();
 
-            await _uow.VenueRepository.DeleteAsync(id);
+            var upcomingEvents = await upcomingEventsChecker.CountByVenueAsync(id, cancellationToken);
+            if (upcomingEvents is null or < 0)
+                return Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                    detail: "Couldn’t check whether upcoming events use this venue. Try again.");
+            if (upcomingEvents > 0)
+                return Conflict(new { upcomingEvents });
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!await _uow.VenueRepository.DeleteAsync(id))
+                return NotFound();
+
             _uow.Commit();
+            _logger.LogInformation("Admin action {Action} by {AdminSubject} for venue {VenueId} with reason {Reason}.",
+                "DeleteVenue", User.FindFirstValue(ClaimTypes.NameIdentifier), id, reason);
             return NoContent();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
-            _logger.LogError($"FAILED DELETE Venue in DeleteAsync(): {ex.Message}");
+            _logger.LogError(ex, "Failed to delete venue {VenueId}.", id);
             return StatusCode(500);
         }
     }

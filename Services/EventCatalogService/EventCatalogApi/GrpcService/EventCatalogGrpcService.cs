@@ -1,4 +1,5 @@
 using Application.Events.Commands.CreateEvent;
+using Application.Events.Queries.CountUpcomingEventsByVenueQuery;
 using Application.Events.Queries.GetAllEventsQuery;
 using Application.Events.Queries.GetEventByIdQuery;
 using Application.Events.Queries.GetEventsByIdsQuery;
@@ -19,6 +20,13 @@ public class EventCatalogGrpcService : EventCatalog.EventCatalogBase
     {
         _logger = logger;
         _mediator = mediator;
+    }
+
+    public override async Task<CountUpcomingEventsByVenueResponse> CountUpcomingEventsByVenue(
+        CountUpcomingEventsByVenueRequest request, ServerCallContext context)
+    {
+        var count = await _mediator.Send(new CountUpcomingEventsByVenueQuery(request.VenueId), context.CancellationToken);
+        return new CountUpcomingEventsByVenueResponse { Count = count };
     }
 
     public override async Task<EventFullResponse> GetEvent(GetEventRequest request, ServerCallContext context)

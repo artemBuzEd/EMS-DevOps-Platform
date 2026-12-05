@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using System.Text.RegularExpressions;
 using Domain.Entities;
@@ -181,23 +182,58 @@ public class EventRepository : IEventRepository
     public async Task<(long Total, long Upcoming)> GetOverviewCountsAsync(DateTime utcNow, CancellationToken cancellationToken)
     {
         var filter = Builders<Event>.Filter;
-        // The date range serializer also supports legacy ISO strings for start dates.
-        var legacyStartAsDate = new BsonDocument("$convert", new BsonDocument
-        {
-            { "input", "$dateRange.start" },
-            { "to", "date" },
-            { "onError", BsonNull.Value },
-            { "onNull", BsonNull.Value }
-        });
-        var legacyUpcoming = filter.Type("dateRange.start", BsonType.String)
-            & new BsonDocument("$expr", new BsonDocument("$gte", new BsonArray { legacyStartAsDate, utcNow }));
-        var upcoming = filter.Gte("dateRange.start", utcNow) | legacyUpcoming;
+        var upcoming = filter.Gte("dateRange.start", utcNow) | CompareLegacyDate("dateRange.start", "$gte", utcNow);
 
         var totalTask = _context.Events.CountDocumentsAsync(filter.Empty,
             new CountOptions { Hint = "_id_" }, cancellationToken);
         var upcomingTask = _context.Events.CountDocumentsAsync(upcoming, cancellationToken: cancellationToken);
         await Task.WhenAll(totalTask, upcomingTask);
         return (await totalTask, await upcomingTask);
+    }
+
+    public async Task<int> CountUpcomingEventsByVenueAsync(string venueId, DateTime utcNow, CancellationToken cancellationToken)
+    {
+        var filter = Builders<Event>.Filter;
+        var notEnded = filter.Gt("dateRange.end", utcNow) | CompareLegacyDate("dateRange.end", "$gt", utcNow);
+        var count = await _context.Events.CountDocumentsAsync(MatchVenueId(venueId) & notEnded,
+            cancellationToken: cancellationToken);
+        return checked((int)count);
+    }
+
+    private static FilterDefinition<Event> MatchVenueId(string venueId)
+    {
+        var filter = Builders<Event>.Filter;
+        if (!int.TryParse(venueId, CultureInfo.InvariantCulture, out var id))
+            return filter.Eq(e => e.VenueId, venueId);
+
+        var canonicalId = id.ToString(CultureInfo.InvariantCulture);
+        var exact = filter.Eq(e => e.VenueId, canonicalId);
+        // Event lookups also resolve padded venue IDs to the same integer
+        var sign = id switch
+        {
+            < 0 => "-",
+            0 => "[+-]?",
+            _ => @"\+?"
+        };
+        var digits = Math.Abs((long)id).ToString(CultureInfo.InvariantCulture);
+        var pattern = $@"\A[ \t\r\n\v\f]*{sign}0*{digits}[ \t\r\n\v\f]*\x00*\z";
+        // Keep the candidate ranges selective on the venueId index
+        var leadingPadding = filter.Lt(e => e.VenueId, id < 0 ? "-1" : "1");
+        var trailingPadding = filter.Gt(e => e.VenueId, canonicalId) & filter.Lt(e => e.VenueId, canonicalId + "!");
+        return exact | ((leadingPadding | trailingPadding) & filter.Regex(e => e.VenueId, new BsonRegularExpression(pattern)));
+    }
+
+    private static FilterDefinition<Event> CompareLegacyDate(string field, string comparison, DateTime utcNow)
+    {
+        var date = new BsonDocument("$convert", new BsonDocument
+        {
+            { "input", $"${field}" },
+            { "to", "date" },
+            { "onError", BsonNull.Value },
+            { "onNull", BsonNull.Value }
+        });
+        return Builders<Event>.Filter.Type(field, BsonType.String)
+            & new BsonDocument("$expr", new BsonDocument(comparison, new BsonArray { date, utcNow }));
     }
 
     public async Task<IEnumerable<Event>> GetByIdsAsync(IEnumerable<string> ids)

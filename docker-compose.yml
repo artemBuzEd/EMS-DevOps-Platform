@@ -166,12 +166,15 @@ services:
         condition: service_healthy
 
   venue-service:
+    platform: linux/amd64
     build:
       context: .
       dockerfile: Services/EventManagmentSystem/Dockerfile
     environment:
       - ConnectionStrings__VenueDb=Host=postgres;Port=5432;Database=${POSTGRES_VENUE_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};
       - ConnectionStrings__Redis=redis:6379,password=${REDIS_REQUIREPASS}
+      - services__EventCatalogService__http__0=http://event-catalog-service:8080
+      - services__EventCatalogService__grpc__0=http://event-catalog-service:50051
       - Keycloak__Authority=http://keycloak:8080/realms/ems
       - Keycloak__Audience=ems-api
       - Keycloak__RequireHttpsMetadata=false

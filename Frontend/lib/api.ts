@@ -459,6 +459,31 @@ export async function createVenue(body: CreateVenueRequest): Promise<Venue> {
   return (await res.json()) as Venue;
 }
 
+export async function deleteVenue(venueId: number, reason: string): Promise<void> {
+  const res = await authedFetch(`${BASE_URL}/api/venues/Delete/${venueId}`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ reason }),
+  });
+  if (res.ok) return;
+
+  const body = (await res.json().catch(() => null)) as { message?: unknown; upcomingEvents?: unknown } | null;
+  if (res.status === 409 && typeof body?.upcomingEvents === "number") {
+    const count = body.upcomingEvents;
+    throw new ApiError(409, count === 1 ? "1 upcoming event uses this venue." : `${count} upcoming events use this venue.`);
+  }
+  if (res.status === 400 && typeof body?.message === "string") throw new ApiError(400, body.message);
+
+  const messages: Record<number, string> = {
+    400: "Enter a reason of 500 characters or fewer.",
+    403: "Only admins can delete venues.",
+    404: "This venue no longer exists.",
+    409: "Upcoming events use this venue.",
+    503: "Couldn’t check whether upcoming events use this venue. Try again.",
+  };
+  throw new ApiError(res.status, messages[res.status] ?? `Couldn’t delete the venue (${res.status}).`);
+}
+
 // POST /api/events -> 201 { id }. Requires the CanCreateEvent policy, so it goes
 // through authedFetch (bearer token, refresh, 401 retry). On 400 the backend
 // returns { message }; surface it so the form can show "Server rejected: …".

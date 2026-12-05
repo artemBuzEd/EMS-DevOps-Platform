@@ -11,6 +11,7 @@ service EventCatalog {
   rpc GetAllEvents (GetAllEventsRequest) returns (EventListResponse);
   rpc CreateEvent (CreateEventRequest) returns (CreatedEventResponse);
   rpc GetEventsByIds (GetEventsByIdsRequest) returns (GetEventsByIdsResponse);
+  rpc CountUpcomingEventsByVenue (CountUpcomingEventsByVenueRequest) returns (CountUpcomingEventsByVenueResponse);
 }
 
 message GetEventRequest {
@@ -83,4 +84,12 @@ message EventBasicInfoResponse {
 
 message GetEventsByIdsResponse {
   repeated EventBasicInfoResponse events = 1;
+}
+
+message CountUpcomingEventsByVenueRequest {
+  string venue_id = 1;
+}
+
+message CountUpcomingEventsByVenueResponse {
+  int32 count = 1;
 }

@@ -3,8 +3,12 @@ using System.Data.SqlClient;
 using EMS.DAL.ADO.NET.Entities;
 using EMS.DAL.ADO.NET.Repositories;
 using EMS.DAL.ADO.NET.Repositories.Contracts;
+using EventCatalogApi.Protos;
 using Npgsql;
+using RegistrationService.Services;
 using ServiceDefaults;
+
+AppContext.SetSwitch("System.Net.Http.SocketsHttpHandler.Http2UnencryptedSupport", true);
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -58,6 +62,11 @@ builder.Services.AddScoped<IEventRepository, EventRepository>();
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IUOW, UOW>();
 
+builder.Services.AddGrpcClient<EventCatalog.EventCatalogClient>(options =>
+    options.Address = new Uri(builder.Configuration["services:EventCatalogService:grpc:0"]
+        ?? builder.Configuration["services:EventCatalogService:http:0"]
+        ?? "http://EventCatalogService"));
+builder.Services.AddScoped<IUpcomingEventsChecker, GrpcUpcomingEventsChecker>();
 
 var app = builder.Build();
 

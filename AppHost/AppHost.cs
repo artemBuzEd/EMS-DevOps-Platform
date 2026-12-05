@@ -1,3 +1,5 @@
+using Aspire.Hosting.ApplicationModel;
+
 var builder = DistributedApplication.CreateBuilder(args);
 
 var userPostgresPassword = builder.AddParameter("PostgresPassword", secret: true);
@@ -61,6 +63,21 @@ var eventCatalog = builder.AddProject<Projects.EventCatalogApi>("EventCatalogSer
     .WaitFor(mongo)
     .WaitFor(redis);
 
+if (builder.ExecutionContext.IsRunMode)
+{
+    eventCatalog.WithHttpEndpoint(name: "grpc")
+        .WithEndpoint("grpc", endpoint => endpoint.Transport = "http2")
+        .WithEnvironment("Kestrel__Endpoints__grpc__Protocols", "Http2")
+        .WithEnvironment(context =>
+        {
+            foreach (var endpoint in eventCatalog.Resource.GetEndpoints())
+            {
+                context.EnvironmentVariables[$"Kestrel__Endpoints__{endpoint.EndpointName}__Url"] =
+                    ReferenceExpression.Create($"{endpoint.Property(EndpointProperty.Scheme)}://localhost:{endpoint.Property(EndpointProperty.TargetPort)}");
+            }
+        });
+}
+
 var userProfile = builder.AddProject<Projects.UserProfileServiceAPI>("UserProfileService")
     //.WithReplicas(3)
     .WithReference(redis)
@@ -76,6 +93,7 @@ var venue = builder.AddProject<Projects.VenueService>("VenueService")
     //.WithReplicas(3)
     .WithReference(redis)
     .WithReference(venueDb)
+    .WithReference(eventCatalog)
     .WithEnvironment("Keycloak__Authority", keycloakAuthority)
     .WithEnvironment("Keycloak__Audience", "ems-api")
     .WithEnvironment("Keycloak__RequireHttpsMetadata", "false")

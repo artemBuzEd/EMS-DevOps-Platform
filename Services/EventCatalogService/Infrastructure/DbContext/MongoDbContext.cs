@@ -15,6 +15,7 @@ public class MongoDbContext
             throw new ArgumentNullException(nameof(database));
         _database = database;
     }
-    
-    
+
+    public Task EnsureIndexesAsync() =>
+        Events.Indexes.CreateOneAsync(new CreateIndexModel<Event>(Builders<Event>.IndexKeys.Ascending(e => e.VenueId)));
 }

@@ -45,8 +45,7 @@ public static class MongoDbDiInjection
     
     public static async Task InitializeDatabaseAsync(IServiceProvider serviceProvider)
     {
-        // Touch the database so a connection/auth failure surfaces here at startup.
-        _ = serviceProvider.GetRequiredService<IMongoDatabase>();
+        await serviceProvider.GetRequiredService<MongoDbContext>().EnsureIndexesAsync();
 
         // Seed the curated demo dataset (no-op if events already exist).
         await EventSeeder.SeedAsync(serviceProvider);

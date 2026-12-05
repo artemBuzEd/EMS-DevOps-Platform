@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Reflection;
 using Domain.Entities;
 using Domain.Helpers;
@@ -57,6 +58,15 @@ public class InMemoryEventRepository : IEventRepository
     {
         var events = _store.Values;
         return Task.FromResult(((long)events.Count, events.LongCount(e => e.DateRange.Start >= utcNow)));
+    }
+
+    public Task<int> CountUpcomingEventsByVenueAsync(string venueId, DateTime utcNow, CancellationToken cancellationToken)
+    {
+        var isNumericId = int.TryParse(venueId, CultureInfo.InvariantCulture, out var expectedId);
+        var count = _store.Values.Count(e => e.DateRange.End > utcNow && (isNumericId
+            ? int.TryParse(e.VenueId, CultureInfo.InvariantCulture, out var storedId) && storedId == expectedId
+            : e.VenueId == venueId));
+        return Task.FromResult(count);
     }
 
     public Task<IEnumerable<Event>> GetEventsByDateAsync(DateTime startDate, DateTime endDate) =>

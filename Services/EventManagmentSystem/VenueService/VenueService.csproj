@@ -28,7 +28,7 @@
     </ItemGroup>
 
     <ItemGroup>
-      <Folder Include="Protos\" />
+      <Protobuf Include="Protos\events.proto" GrpcServices="Client" />
     </ItemGroup>
 
 </Project>

@@ -25,9 +25,10 @@ public class UOW : IUOW, IDisposable
         {
             _dbtransaction.Commit();
         }
-        catch (Exception ex)
+        catch
         {
             _dbtransaction.Rollback();
+            throw;
         }
     }
 
