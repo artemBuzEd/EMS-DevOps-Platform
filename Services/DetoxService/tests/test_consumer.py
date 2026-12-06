@@ -26,9 +26,10 @@ def executor():
 
 @pytest.fixture
 def start(broker, executor):
-    async def _start(scorer=None):
+    async def _start(scorer=None, **options):
         scorer = scorer or StubScorer()
-        consumer = ModerationConsumer(scorer, executor, await broker.connect(), prefetch_count=16, redelivery_delay=0)
+        consumer = ModerationConsumer(
+            scorer, executor, await broker.connect(), prefetch_count=16, redelivery_delay=0, **options)
         await consumer.start()
         return consumer
 
@@ -144,6 +145,8 @@ async def test_repeated_publish_failures_end_in_the_dead_letter_queue(broker, st
         b'{"schema": 1}',
         a_request(schema=2),
         a_request(comment_id="1234"),
+        # too long to be copied into the amqp correlation_id property
+        a_request(correlation_id="é" * 128),
     ],
 )
 async def test_bad_input_goes_to_the_dead_letter_queue(broker, start, body):
@@ -224,3 +227,23 @@ async def test_stop_finishes_in_flight_messages_before_closing_the_channel(broke
     await asyncio.wait_for(stopping, 5)
     assert request.state == "acked"
     assert broker.channels[0].is_closed
+
+
+async def test_stop_does_not_wait_for_a_broker_that_is_down(broker, start):
+    consumer = await start()
+    broker.connections[0].connected.clear()
+
+    await asyncio.wait_for(consumer.stop(), 1)
+
+
+async def test_stop_gives_up_on_a_result_that_is_never_confirmed(broker, start):
+    consumer = await start(shutdown_timeout=0.1)
+    broker.confirms.clear()
+    request = broker.send_request(a_request())
+    await asyncio.wait_for(broker.publish_started.wait(), 5)
+
+    await asyncio.wait_for(consumer.stop(), 1)
+
+    assert request.state == "unacked"
+    broker.confirms.set()
+    await broker.settle()

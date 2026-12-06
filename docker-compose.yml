@@ -87,7 +87,7 @@ services:
       - PREFETCH_COUNT=16
       - TORCH_NUM_THREADS=2
     ports:
-      # local testing only, the API has no authentication
+      # bound to localhost because the API has no authentication
       - "127.0.0.1:8084:8000"
     volumes:
       - ./models/toxicity-v1:/models/toxicity-v1:ro

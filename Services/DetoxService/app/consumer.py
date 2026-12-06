@@ -21,16 +21,19 @@ RESULT_QUEUE = "moderation.results"
 RESULT_KEY = "result"
 DELIVERY_LIMIT = 5
 PUBLISH_TIMEOUT = 30
+# below the ten seconds docker waits before it kills the container
+SHUTDOWN_TIMEOUT = 8
 
 
 class ModerationConsumer:
     def __init__(self, scorer: Scorer, executor: Executor, connection, prefetch_count: int,
-                 redelivery_delay: float = 1.0):
+                 redelivery_delay: float = 1.0, shutdown_timeout: float = SHUTDOWN_TIMEOUT):
         self._scorer = scorer
         self._executor = executor
         self._connection = connection
         self._prefetch_count = prefetch_count
         self._redelivery_delay = redelivery_delay
+        self._shutdown_timeout = shutdown_timeout
         self._in_flight: set[asyncio.Task] = set()
         self._channel = None
         self._exchange = None
@@ -61,13 +64,19 @@ class ModerationConsumer:
         self._consumer_tag = await self._queue.consume(self._on_message)
 
     async def stop(self) -> None:
-        if self._consumer_tag is not None:
-            await self._queue.cancel(self._consumer_tag)
-            self._consumer_tag = None
-        if self._in_flight:
-            await asyncio.wait(self._in_flight)
-        if self._channel is not None:
-            await self._channel.close()
+        # cancel blocks until reconnected so it is skipped while the broker is down
+        broker_up = self.connected
+        consumer_tag, self._consumer_tag = self._consumer_tag, None
+        try:
+            async with asyncio.timeout(self._shutdown_timeout):
+                if broker_up:
+                    await self._queue.cancel(consumer_tag)
+                if self._in_flight:
+                    await asyncio.wait(self._in_flight)
+                if self._channel is not None:
+                    await self._channel.close()
+        except TimeoutError:
+            logger.warning("shutdown timed out and unacked requests will be redelivered")
 
     async def _declare_queue(self, name: str, arguments: dict | None = None):
         return await self._channel.declare_queue(
@@ -101,7 +110,7 @@ class ModerationConsumer:
                            request.comment_id, request.moderation_attempt_id, request.correlation_id,
                            exc_info=True)
             await asyncio.sleep(self._redelivery_delay)
-            # reject and not nack so it still counts towards the delivery limit on rabbitmq 4.3
+            # reject and not nack because newer rabbitmq does not count a nack towards the delivery limit
             await message.reject(requeue=True)
             return
 

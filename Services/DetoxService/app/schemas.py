@@ -1,9 +1,18 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictInt, StrictStr
 
 SchemaVersion = Annotated[int, Field(alias="schema", strict=True, ge=1, le=1)]
+
+
+def _fits_amqp_property(value: str) -> str:
+    if len(value.encode()) > 255:
+        raise ValueError("longer than 255 bytes")
+    return value
+
+
+CorrelationId = Annotated[StrictStr, AfterValidator(_fits_amqp_property)]
 
 
 class _Message(BaseModel):
@@ -19,7 +28,7 @@ class ModerationRequest(_Message):
     comment_version: StrictInt
     text: StrictStr
     requested_at: datetime
-    correlation_id: StrictStr
+    correlation_id: CorrelationId
 
 
 class Probabilities(BaseModel):

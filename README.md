@@ -120,7 +120,7 @@ curl -s http://localhost:8084/v1/predict \
   -H 'Content-Type: application/json' \
   -d '{"text": "That DJ set was sick! Best night ever."}'
 ```
-`harmful` is `P(hate) + P(offensive)`. Other endpoints: `/alive`, `/health` (503 until the model is warmed up and the broker is connected) and `/v1/model`. At startup the service warns when installed versions differ from the model's `environment.json`; the `torch` build suffix always differs, because training used CUDA and the service uses the CPU build.
+`harmful` is the Toxicity Score, `P(hate) + P(offensive)`. Other endpoints: `/alive`, `/health` (503 until the model is warmed up and the broker is connected) and `/v1/model`. At startup the service warns when installed versions differ from the model's `environment.json`; the `torch` build suffix always differs, because training used CUDA and the service uses the CPU build.
 
 **Queues.** The service declares these on startup. Anything else that declares them must use the same arguments.
 

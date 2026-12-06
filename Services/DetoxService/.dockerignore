@@ -1,4 +1,4 @@
-# the image only takes requirements.txt and app so the model can never get in
+# only the code and the requirements go in so the model never can
 *
 !requirements.txt
 !app/

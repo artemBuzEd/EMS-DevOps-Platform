@@ -1,4 +1,4 @@
-# torch comes from https://download.pytorch.org/whl/cpu, install it before this file
+# install torch from the pytorch cpu index before this file
 torch==2.15.0
 transformers==5.25.1
 tokenizers==0.23.3

@@ -91,10 +91,12 @@ class _Service:
         logger.info("consuming moderation requests")
 
     async def stop(self) -> None:
-        if self.consumer is not None:
-            await self.consumer.stop()
-        await self._close_connection()
-        self.executor.shutdown(wait=False, cancel_futures=True)
+        try:
+            if self.consumer is not None:
+                await self.consumer.stop()
+        finally:
+            await self._close_connection()
+            self.executor.shutdown(wait=False, cancel_futures=True)
 
     async def _close_connection(self) -> None:
         if self.connection is not None:
@@ -123,7 +125,7 @@ def create_app(
         service = _Service(settings or Settings.from_env(), load_model, connect, retry_delay)
         app.state.service = service
         _warn_on_version_differences(service.versions)
-        # in the background so /alive and /health answer while the model loads
+        # in the background so the probes answer while the model loads
         startup = asyncio.create_task(service.start())
         try:
             yield
@@ -134,7 +136,7 @@ def create_app(
 
     app = FastAPI(title="Detox Service", lifespan=lifespan)
 
-    def loaded(request: Request) -> tuple[_Service, Scorer]:
+    def require_model(request: Request) -> tuple[_Service, Scorer]:
         service = request.app.state.service
         if service.scorer is None:
             raise HTTPException(503, "model is not loaded yet")
@@ -153,7 +155,7 @@ def create_app(
 
     @app.get("/v1/model")
     async def model_info(request: Request):
-        service, scorer = loaded(request)
+        service, scorer = require_model(request)
         return {
             "model_version": scorer.version,
             "base_model": scorer.base_model,
@@ -165,7 +167,7 @@ def create_app(
 
     @app.post("/v1/predict", response_model=Scores)
     async def predict(body: PredictRequest, request: Request):
-        service, scorer = loaded(request)
+        service, scorer = require_model(request)
         return await service.run_inference(scorer.score, body.text)
 
     return app

@@ -66,7 +66,7 @@ class FakeMessage:
         self.broker.dead_letter(self)
 
     async def nack(self, requeue=True):
-        # rabbitmq 4.3 and later do not count a nack against the delivery limit
+        # newer rabbitmq does not count a nack against the delivery limit
         if requeue:
             self._redeliver()
             return
@@ -97,6 +97,8 @@ class FakeQueue:
         return "consumer-1"
 
     async def cancel(self, consumer_tag):
+        # aio-pika waits here for a lost connection to come back
+        await self.broker.connections[-1].connected.wait()
         self.callback = None
 
     def bodies(self) -> list[dict]:
