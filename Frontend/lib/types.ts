@@ -228,6 +228,7 @@ export interface AdminComment {
   rating: number;
   addedAt: string; // ISO 8601, date only
   status: CommentStatus;
+  reasonCode: string | null;
   eventTitle: string | null;
   // "Unknown" means the event couldn't be checked, which isn't the same as deleted.
   eventState: "Found" | "Deleted" | "Unknown";

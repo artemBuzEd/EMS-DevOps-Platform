@@ -138,7 +138,7 @@ public class AdminCommentsTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
 
         using var reject = await _client.PostAsJsonAsync($"{CommentsPath}/reject",
-            new { ids = new[] { 1, 2, 3, 99 }, reasonCode = "other", note = "Repeated links" });
+            new { ids = new[] { 1, 2, 3, 99 }, reasonCode = "hate" });
         await AssertResult(reject, changed: [1, 3], skipped: [2], notFound: [99]);
 
         var rejected = await _client.GetFromJsonAsync<JsonElement>($"{CommentsPath}?status=Rejected");
@@ -146,6 +146,8 @@ public class AdminCommentsTests : IDisposable
         Assert.Equal(3, rejected.GetProperty("totalCount").GetInt32());
         Assert.All(rejected.GetProperty("items").EnumerateArray(),
             item => Assert.Equal("Rejected", item.GetProperty("status").GetString()));
+        Assert.Equal(new[] { "spam", "hate", "hate" }, rejected.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("reasonCode").GetString()));
 
         var published = await _client.GetFromJsonAsync<JsonElement>($"{CommentsPath}?status=Published");
         Assert.Equal(new[] { 4 }, Ids(published));
@@ -162,6 +164,26 @@ public class AdminCommentsTests : IDisposable
         await AssertResult(restoreAgain, changed: [], skipped: [2], notFound: []);
         using var restoreMissing = await _client.PostAsync($"{CommentsPath}/99/restore", null);
         await AssertResult(restoreMissing, changed: [], skipped: [], notFound: [99]);
+    }
+
+    [Theory]
+    [InlineData("spam", null)]
+    [InlineData("toxic", null)]
+    [InlineData("harassment", null)]
+    [InlineData("hate", null)]
+    [InlineData("off-topic", null)]
+    [InlineData("other", "Repeated links")]
+    public async Task RejectPersistsReasonInAdminList(string reasonCode, string? note)
+    {
+        using var response = await _client.PostAsJsonAsync($"{CommentsPath}/reject",
+            new { ids = new[] { 1 }, reasonCode, note });
+        await AssertResult(response, changed: [1], skipped: [], notFound: []);
+
+        var rejected = await _client.GetFromJsonAsync<JsonElement>($"{CommentsPath}?status=Rejected");
+        Assert.Equal(new[] { 1 }, Ids(rejected));
+        var item = rejected.GetProperty("items")[0];
+        Assert.Equal("Rejected", item.GetProperty("status").GetString());
+        Assert.Equal(reasonCode, item.GetProperty("reasonCode").GetString());
     }
 
     [Fact]
@@ -226,17 +248,19 @@ public class AdminCommentsTests : IDisposable
     [InlineData("""{"ids":[],"reasonCode":"spam"}""")]
     [InlineData("""{"reasonCode":"spam"}""")]
     [InlineData("""{"ids":[1]}""")]
-    [InlineData("""{"ids":[1],"reasonCode":"unknown"}""")]
+    [InlineData("""{"ids":[1,2],"reasonCode":"unknown"}""")]
     [InlineData("""{"ids":[1],"reasonCode":"other"}""")]
     [InlineData("""{"ids":[1],"reasonCode":"other","note":"  "}""")]
-    public async Task InvalidRejectLeavesPublishedCommentUnchanged(string body)
+    public async Task InvalidRejectLeavesPublishedCommentsUnchanged(string body)
     {
         using var response = await _client.PostAsync($"{CommentsPath}/reject",
             new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var page = await _client.GetFromJsonAsync<JsonElement>($"{CommentsPath}?status=Published");
-        Assert.Contains(1, Ids(page));
+        Assert.Equal(new[] { 2, 4, 1, 3 }, Ids(page));
+        Assert.All(page.GetProperty("items").EnumerateArray(),
+            item => Assert.Null(item.GetProperty("reasonCode").GetString()));
     }
 
     [Theory]

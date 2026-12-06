@@ -85,7 +85,8 @@ public class AdminCommentsController(
             state = titles.TryGetValue(comment.EventId, out title) ? EventState.Found : EventState.Deleted;
 
         return new AdminCommentRow(comment.Id, comment.AuthorId, comment.AuthorFirstName, comment.AuthorLastName,
-            comment.EventId, comment.Text, comment.Rating, comment.AddedAt, comment.Status, title, state);
+            comment.EventId, comment.Text, comment.Rating, comment.AddedAt, comment.Status, comment.ReasonCode,
+            title, state);
     }
 
     private sealed record CommentList(
@@ -103,5 +104,6 @@ public class AdminCommentsController(
         [property: JsonRequired] string Text,
         [property: JsonRequired] int Rating,
         [property: JsonRequired] DateTime AddedAt,
-        [property: JsonRequired] string Status);
+        [property: JsonRequired] string Status,
+        string? ReasonCode);
 }

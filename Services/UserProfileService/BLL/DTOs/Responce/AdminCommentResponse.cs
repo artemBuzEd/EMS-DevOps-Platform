@@ -9,4 +9,5 @@ public sealed record AdminCommentResponse(
     string Text,
     int Rating,
     DateTime AddedAt,
-    string Status);
+    string Status,
+    string? ReasonCode);

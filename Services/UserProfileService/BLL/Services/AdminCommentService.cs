@@ -19,7 +19,7 @@ public class AdminCommentService(
         var comments = await unitOfWork.UserCommentRepository.GetForAdminAsync(parameters, cancellationToken);
         var items = comments
             .Select(c => new AdminCommentResponse(c.id, c.user_id, c.user.first_name, c.user.last_name,
-                c.event_id, c.comment, c.rating, c.added_at, c.status.ToString()))
+                c.event_id, c.comment, c.rating, c.added_at, c.status.ToString(), c.decision_reason_code))
             .ToList();
 
         return new PagedResponse<AdminCommentResponse>(

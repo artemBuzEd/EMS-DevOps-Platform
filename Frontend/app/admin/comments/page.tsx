@@ -20,6 +20,7 @@ const rejectReasons = [
   { value: "spam", label: "Spam" },
   { value: "toxic", label: "Toxic" },
   { value: "harassment", label: "Harassment" },
+  { value: "hate", label: "Hate speech" },
   { value: "off-topic", label: "Off-topic" },
   { value: "other", label: "Other" },
 ];
@@ -438,6 +439,7 @@ function CommentRow({
       : comment.eventState === "Deleted"
         ? "Deleted event"
         : "Event title unavailable";
+  const reason = rejectReasons.find(({ value }) => value === comment.reasonCode)?.label ?? comment.reasonCode;
 
   return (
     <li className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-4 rounded-[var(--radius-card)] border border-white/[0.08] bg-surface-lowest p-5 sm:grid-cols-[auto_minmax(0,1fr)_7.5rem] sm:gap-y-6">
@@ -483,6 +485,9 @@ function CommentRow({
           <span className={`text-sm font-medium ${comment.status === "Rejected" ? "text-error" : "text-on-surface"}`}>
             {comment.status}
           </span>
+          {comment.status === "Rejected" && reason && (
+            <span className="mt-1 block text-xs text-on-surface-variant">{reason}</span>
+          )}
         </div>
         {comment.status === "Published" && (
           <button

@@ -11,10 +11,10 @@ public class RejectCommentsValidation : AbstractValidator<RejectCommentsRequest>
             .Must(ids => ids is { Length: >= 1 and <= 100 })
             .WithMessage("Provide between 1 and 100 comment IDs.");
         RuleFor(request => request.ReasonCode)
-            .Must(code => code is "spam" or "toxic" or "harassment" or "off-topic" or "other")
+            .Must(code => RejectReasonCodes.All.Contains(code))
             .WithMessage("Select a valid reason.");
         RuleFor(request => request.Note)
-            .NotEmpty().When(request => request.ReasonCode == "other")
+            .NotEmpty().When(request => request.ReasonCode == RejectReasonCodes.Other)
             .WithMessage("Explain the other reason.");
     }
 }
