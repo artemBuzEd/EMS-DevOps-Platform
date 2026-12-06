@@ -94,5 +94,59 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 
 **Behaviour to know.** A suspended user can't sign in or refresh a session. An access token that was already issued keeps working until it expires (up to 5 minutes); this is accepted. If Keycloak and the profile disagree (a failed save after Keycloak was updated, or a change made in the Keycloak console), use Resync on the Users page to copy Keycloak's `enabled` flag into the profile.
 
+## 🧪 Detox service
+
+`Services/DetoxService` runs the toxicity model (Python 3.12, FastAPI). It scores text over HTTP and from RabbitMQ and never decides what happens to a comment. No .NET service uses it yet.
+
+**Model.** The weights are not in git or in any image. Put the model folder at `models/toxicity-v1/` in the repo root: `model.safetensors`, `config.json`, the tokenizer files, `inference_config.json`, `environment.json` and `golden.json`. It is mounted read-only at `/models/toxicity-v1`. The container runs as a non-root user, so on Linux the folder and files must be readable by others.
+
+**`.env` keys.** Compose refuses to start while either is unset or empty. Use letters and digits only, because both go into a connection URL (`openssl rand -hex 24`).
+```
+RABBITMQ_USER=<value>
+RABBITMQ_PASSWORD=<value>
+```
+RabbitMQ applies them only when its data volume is first created. Aspire needs no keys; it generates the password itself.
+
+**Run.**
+```bash
+docker-compose up -d --build rabbitmq detox-service
+docker-compose ps rabbitmq detox-service   # both healthy once the model is loaded
+```
+The RabbitMQ management UI is at `http://localhost:15672` (under Aspire, open it from the dashboard). Under both Compose and Aspire the detox service is on port `8084`, so don't run the two at once.
+
+**Call it.** `/v1/predict` is internal: it has no authentication and is not routed through the API gateway.
+```bash
+curl -s http://localhost:8084/v1/predict \
+  -H 'Content-Type: application/json' \
+  -d '{"text": "That DJ set was sick! Best night ever."}'
+```
+`harmful` is `P(hate) + P(offensive)`. Other endpoints: `/alive`, `/health` (503 until the model is warmed up and the broker is connected) and `/v1/model`. At startup the service warns when installed versions differ from the model's `environment.json`; the `torch` build suffix always differs, because training used CUDA and the service uses the CPU build.
+
+**Queues.** The service declares these on startup. Anything else that declares them must use the same arguments.
+
+| name | arguments | routing key on the `moderation` exchange (direct, durable) |
+|---|---|---|
+| `moderation.requests` | `x-queue-type: quorum`, `x-delivery-limit: 5`, `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: moderation.requests.dlq` | `request` |
+| `moderation.results` | `x-queue-type: quorum` | `result` |
+| `moderation.requests.dlq` | `x-queue-type: quorum` | none |
+
+To try the queue by hand, publish this to the `moderation` exchange with routing key `request`, then read `moderation.results`:
+```json
+{"schema": 1, "message_id": "11111111-1111-1111-1111-111111111111", "moderation_attempt_id": "22222222-2222-2222-2222-222222222222", "comment_id": 1, "comment_version": 1, "text": "You're worthless", "requested_at": "2026-12-06T12:00:00Z", "correlation_id": "33333333-3333-3333-3333-333333333333"}
+```
+
+**Settings.** `MODEL_DIR`, `MODEL_VERSION`, `RABBITMQ_URL`, `PREFETCH_COUNT` (16), `TORCH_NUM_THREADS` (2). Logs are also exported over OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+
+**Tests.** From the repo root:
+```bash
+python3.12 -m venv Services/DetoxService/.venv
+source Services/DetoxService/.venv/bin/activate
+pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+pip install -r Services/DetoxService/requirements-dev.txt
+
+pytest Services/DetoxService                                    # no model needed
+MODEL_DIR=models/toxicity-v1 pytest Services/DetoxService -s    # adds the golden and windowing tests
+```
+
 ## ⚠️ Troubleshooting on Mac (M1/M2/M3)
 If you see performance warnings, ensure you are **not** forcing `platform: linux/amd64` in docker-compose. I am doing this because while building images, I get an error due to arm64. You can try removing `platform: linux/amd64`. As soon as I find a solution to this problem, I will update the docker-compose file. The .NET images support Apple Silicon natively, so try it on your machine.

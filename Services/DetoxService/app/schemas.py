@@ -1,0 +1,58 @@
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
+
+SchemaVersion = Annotated[int, Field(alias="schema", strict=True, ge=1, le=1)]
+
+
+class _Message(BaseModel):
+    model_config = ConfigDict(validate_by_name=True, protected_namespaces=())
+
+
+class ModerationRequest(_Message):
+    schema_version: SchemaVersion
+    # ids are echoed back untouched so they stay plain strings
+    message_id: StrictStr
+    moderation_attempt_id: StrictStr
+    comment_id: StrictInt
+    comment_version: StrictInt
+    text: StrictStr
+    requested_at: datetime
+    correlation_id: StrictStr
+
+
+class Probabilities(BaseModel):
+    hate: float
+    offensive: float
+    neither: float
+
+
+class Scores(_Message):
+    probabilities: Probabilities
+    harmful: float
+    label: str
+    windows: int
+    model_version: str
+
+
+class ModerationResult(_Message):
+    schema_version: SchemaVersion = 1
+    message_id: str
+    moderation_attempt_id: str
+    comment_id: int
+    comment_version: int
+    outcome: Literal["scored", "failed"]
+    probabilities: Probabilities | None = None
+    harmful: float | None = None
+    label: str | None = None
+    windows: int | None = None
+    model_version: str
+    scored_at: datetime
+    processing_ms: int
+    error: str | None = None
+    correlation_id: str
+
+
+class PredictRequest(BaseModel):
+    text: StrictStr

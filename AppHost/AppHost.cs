@@ -30,6 +30,9 @@ var keycloakDb = postgres.AddDatabase("KeycloakDb");
 var redis = builder.AddRedis("Redis")
     .WithDataVolume();
 
+var rabbitmq = builder.AddRabbitMQ("rabbitmq")
+    .WithManagementPlugin();
+
 // Keycloak IdP — LOCAL-ONLY: start-dev mode
 var keycloak = builder.AddContainer("keycloak", "quay.io/keycloak/keycloak", "26.0")
     .WithHttpEndpoint(port: 8180, targetPort: 8080, name: "http")
@@ -99,6 +102,18 @@ var venue = builder.AddProject<Projects.VenueService>("VenueService")
     .WithEnvironment("Keycloak__RequireHttpsMetadata", "false")
     .WaitFor(postgres)
     .WaitFor(redis);
+
+//Detox
+builder.AddDockerfile("detox", "../Services/DetoxService")
+    .WithBindMount("../models/toxicity-v1", "/models/toxicity-v1", isReadOnly: true)
+    .WithEnvironment("MODEL_DIR", "/models/toxicity-v1")
+    .WithEnvironment("MODEL_VERSION", "toxicity-v1")
+    .WithEnvironment("RABBITMQ_URL", rabbitmq.Resource.ConnectionStringExpression)
+    .WithEnvironment("PREFETCH_COUNT", "16")
+    .WithEnvironment("TORCH_NUM_THREADS", "2")
+    .WithHttpEndpoint(port: 8084, targetPort: 8000, name: "http")
+    .WithHttpHealthCheck("/health")
+    .WaitFor(rabbitmq);
 
 //Aggregator
 var aggregator = builder.AddProject<Projects.Aggregator>("Aggregator")

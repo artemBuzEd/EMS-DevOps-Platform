@@ -1,0 +1,12 @@
+# torch comes from https://download.pytorch.org/whl/cpu, install it before this file
+torch==2.15.0
+transformers==5.25.1
+tokenizers==0.23.3
+numpy==2.5.5
+fastapi==0.165.2
+uvicorn==0.55.0
+aio-pika==10.2.3
+pydantic==2.14.4
+opentelemetry-sdk==1.46.1
+opentelemetry-exporter-otlp-proto-grpc==1.46.1
+opentelemetry-instrumentation-logging==0.67b1

@@ -1,0 +1,5 @@
+# the image only takes requirements.txt and app so the model can never get in
+*
+!requirements.txt
+!app/
+**/__pycache__
