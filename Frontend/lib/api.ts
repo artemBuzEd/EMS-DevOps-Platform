@@ -257,11 +257,22 @@ async function userAction(userId: string, action: string, body?: object): Promis
   return (await res.json()) as AdminUser;
 }
 
-// refusals carry the reason in the problem details so the admin gets that text
-async function problemMessage(res: Response): Promise<string> {
+async function problemMessage(
+  res: Response,
+  { includeFieldErrors = false }: { includeFieldErrors?: boolean } = {},
+): Promise<string> {
   try {
-    const problem = (await res.json()) as { detail?: unknown };
-    if (typeof problem.detail === "string" && problem.detail) return problem.detail;
+    const problem = (await res.json()) as {
+      detail?: unknown;
+      errors?: Record<string, string[]>;
+    } | null;
+    if (typeof problem?.detail === "string" && problem.detail) return problem.detail;
+    if (includeFieldErrors) {
+      const message = Object.values(problem?.errors ?? {}).flat().find(
+        (error) => typeof error === "string" && error.length > 0,
+      );
+      if (message) return message;
+    }
   } catch {
     // empty or non json body
   }
@@ -573,6 +584,9 @@ export async function createComment(
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify(body),
   });
+  if (res.status === 400) {
+    throw new ApiError(res.status, await problemMessage(res, { includeFieldErrors: true }));
+  }
   if (!res.ok) {
     throw new ApiError(res.status, `POST UserComment failed (${res.status})`);
   }

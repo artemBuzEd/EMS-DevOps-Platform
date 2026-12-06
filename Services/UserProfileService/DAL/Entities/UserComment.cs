@@ -2,6 +2,8 @@ namespace DAL.Entities;
 
 public class UserComment
 {
+    public const int MaxTextLength = 500;
+
     public int id { get; set; }
     public string user_id { get; set; }
     public string event_id { get; set; }

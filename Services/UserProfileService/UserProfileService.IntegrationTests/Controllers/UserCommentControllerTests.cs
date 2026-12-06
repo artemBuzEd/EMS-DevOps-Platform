@@ -7,6 +7,7 @@ using FluentAssertions;
 using Google.Protobuf;
 using Grpc.Core;
 using Grpc.Net.Client;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using UserProfileApi.Protos;
 using UserProfileService.IntegrationTests.Infrastructure;
@@ -37,6 +38,76 @@ public class UserCommentControllerTests : IDisposable
     {
         _client.Dispose();
         _factory.Dispose();
+    }
+
+    [Theory]
+    [InlineData("a", " ")]
+    [InlineData("😀", "😀")]
+    public async Task CreateComment_Accepts500Characters(string character, string lastCharacter)
+    {
+        var text = string.Concat(Enumerable.Repeat(character, 499)) + lastCharacter;
+
+        var created = await CreateComment(text);
+
+        var saved = await _client.GetFromJsonAsync<UserCommentResponceDTO>($"{CommentsUrl}/{created.id}");
+        saved!.comment.Should().Be(text);
+    }
+
+    [Theory]
+    [InlineData("a", " ")]
+    [InlineData("😀", "😀")]
+    public async Task CreateComment_Rejects501CharactersWithoutSaving(string character, string lastCharacter)
+    {
+        var eventId = Guid.NewGuid().ToString("N")[..24];
+        var text = string.Concat(Enumerable.Repeat(character, 500)) + lastCharacter;
+        using var request = new HttpRequestMessage(HttpMethod.Post, CommentsUrl);
+        Authenticate(request, AuthorId, "user");
+        request.Content = JsonContent.Create(new { event_id = eventId, comment = text, rating = 3 });
+
+        using var response = await _client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        problem!.Errors["comment"].Should().Equal("Comment must be 500 characters or fewer.");
+        var comments = await _client.GetFromJsonAsync<List<UserCommentResponceDTO>>(
+            $"{CommentsUrl}/ByEventId/{eventId}");
+        comments.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("a", " ")]
+    [InlineData("😀", "😀")]
+    public async Task EditComment_Accepts500Characters(string character, string lastCharacter)
+    {
+        var original = await CreateComment();
+        var text = string.Concat(Enumerable.Repeat(character, 499)) + lastCharacter;
+        using var request = CreateRequest(HttpMethod.Put, original.id, AuthorId, "user");
+        request.Content = JsonContent.Create(new { comment = text, rating = 5 });
+
+        using var response = await _client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var saved = await _client.GetFromJsonAsync<UserCommentResponceDTO>($"{CommentsUrl}/{original.id}");
+        saved!.comment.Should().Be(text);
+    }
+
+    [Theory]
+    [InlineData("a", " ")]
+    [InlineData("😀", "😀")]
+    public async Task EditComment_Rejects501CharactersWithoutChangingComment(string character, string lastCharacter)
+    {
+        var original = await CreateComment();
+        var text = string.Concat(Enumerable.Repeat(character, 500)) + lastCharacter;
+        using var request = CreateRequest(HttpMethod.Put, original.id, AuthorId, "user");
+        request.Content = JsonContent.Create(new { comment = text, rating = 5 });
+
+        using var response = await _client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        problem!.Errors["comment"].Should().Equal("Comment must be 500 characters or fewer.");
+        var saved = await _client.GetFromJsonAsync<UserCommentResponceDTO>($"{CommentsUrl}/{original.id}");
+        saved.Should().BeEquivalentTo(original);
     }
 
     [Theory]
@@ -240,14 +311,14 @@ public class UserCommentControllerTests : IDisposable
             $"{CommentsUrl}/ByUserId/{AuthorId}"))!;
     }
 
-    private async Task<UserCommentResponceDTO> CreateComment()
+    private async Task<UserCommentResponceDTO> CreateComment(string text = "Original comment")
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, CommentsUrl);
         Authenticate(request, AuthorId, "user");
         request.Content = JsonContent.Create(new
         {
             event_id = Guid.NewGuid().ToString("N")[..24],
-            comment = "Original comment",
+            comment = text,
             rating = 3
         });
 

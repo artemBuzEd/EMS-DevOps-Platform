@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Card } from "./primitives";
 import { StarRating } from "./StarRating";
 import { StarIcon, SpinnerIcon } from "./icons";
@@ -78,6 +78,8 @@ function RatingPicker({
   );
 }
 
+const COMMENT_MAX_LENGTH = 500;
+
 type SubmitState = { kind: "idle" } | { kind: "submitting" } | { kind: "error" };
 
 // The composer. Hidden behind sign-in: anonymous visitors get a prompt that
@@ -94,6 +96,7 @@ function Composer({
   const [rating, setRating] = useState(0);
   const [state, setState] = useState<SubmitState>({ kind: "idle" });
   const [toast, setToast] = useState<string | null>(null);
+  const commentHelpId = useId();
 
   if (!authenticated) {
     return (
@@ -108,7 +111,10 @@ function Composer({
   }
 
   const submitting = state.kind === "submitting";
-  const canSubmit = text.trim().length > 0 && rating >= 1 && !submitting;
+  const comment = text.trim();
+  const characterCount = [...comment].length;
+  const overLimit = characterCount > COMMENT_MAX_LENGTH;
+  const canSubmit = characterCount > 0 && !overLimit && rating >= 1 && !submitting;
 
   async function onSubmit() {
     if (!canSubmit) return;
@@ -116,7 +122,7 @@ function Composer({
     try {
       const created = await createComment({
         event_id: eventId,
-        comment: text.trim(),
+        comment,
         rating,
       });
       // The POST response carries no profile; fill the author from the signed-in
@@ -142,7 +148,11 @@ function Composer({
         return;
       }
       setState({ kind: "error" });
-      setToast("Couldn't post your comment. Try again.");
+      setToast(
+        err instanceof ApiError && err.status === 400
+          ? err.message
+          : "Couldn't post your comment. Try again.",
+      );
     }
   }
 
@@ -158,8 +168,19 @@ function Composer({
         placeholder="Share your thoughts about this event…"
         rows={3}
         disabled={submitting}
+        aria-label="Comment"
+        aria-describedby={commentHelpId}
+        aria-invalid={overLimit}
         className="w-full resize-none rounded-md border border-white/15 bg-surface-container px-3 py-2 text-sm leading-relaxed text-on-surface outline-none transition-colors placeholder:text-muted focus:border-white/30 disabled:opacity-60"
       />
+      <div id={commentHelpId} className="flex flex-wrap justify-end gap-x-3 text-xs">
+        <p aria-live="polite" className="mr-auto text-error">
+          {overLimit && `Comment must be ${COMMENT_MAX_LENGTH} characters or fewer.`}
+        </p>
+        <span className={`tabular-nums ${overLimit ? "text-error" : "text-muted"}`}>
+          {characterCount}/{COMMENT_MAX_LENGTH}
+        </span>
+      </div>
       <div className="flex justify-end">
         <button
           type="button"

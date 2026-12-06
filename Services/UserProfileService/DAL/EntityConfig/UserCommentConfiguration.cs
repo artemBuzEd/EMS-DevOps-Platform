@@ -16,7 +16,7 @@ public class UserCommentConfiguration : IEntityTypeConfiguration<UserComment>
         builder.HasIndex(u => u.status);
         builder.Property(u => u.event_id).IsRequired();
         builder.Property(u => u.user_id).IsRequired();
-        builder.Property(u => u.comment).IsRequired().HasMaxLength(500);
+        builder.Property(u => u.comment).IsRequired().HasMaxLength(UserComment.MaxTextLength);
         builder.Property(u => u.added_at).HasColumnType("DATE");
         builder.Property(u => u.is_changed).HasDefaultValue(false);
         builder.Property(u => u.status).HasDefaultValue(CommentStatus.Published).IsConcurrencyToken();
