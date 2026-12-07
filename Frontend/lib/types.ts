@@ -188,6 +188,7 @@ export interface AdminOverview {
   totalVenues: number | null;
   totalComments: number | null;
   commentsLast7Days: number | null;
+  overduePendingComments: number | null;
 }
 
 export type CommentStatus = "Published" | "Rejected" | "Pending" | "InReview";

@@ -28,7 +28,7 @@ public class AdminOverviewController(IHttpClientFactory httpClientFactory, ILogg
         var events = await eventCounts;
         var venues = await venueCounts;
         return new AdminOverviewResponse(users?.TotalUsers, events?.TotalEvents, events?.UpcomingEvents,
-            venues?.TotalVenues, users?.TotalComments, users?.CommentsLast7Days);
+            venues?.TotalVenues, users?.TotalComments, users?.CommentsLast7Days, users?.OverduePendingComments);
     }
 
     private async Task<T?> GetCountsAsync<T>(string service, string path, CancellationToken cancellationToken) where T : class
@@ -50,7 +50,8 @@ public class AdminOverviewController(IHttpClientFactory httpClientFactory, ILogg
     private sealed record UserCounts(
         [property: JsonRequired] long TotalUsers,
         [property: JsonRequired] long TotalComments,
-        [property: JsonRequired] long CommentsLast7Days);
+        [property: JsonRequired] long CommentsLast7Days,
+        [property: JsonRequired] long OverduePendingComments);
 
     private sealed record EventCounts([property: JsonRequired] long TotalEvents, [property: JsonRequired] long UpcomingEvents);
     private sealed record VenueCounts([property: JsonRequired] long TotalVenues);

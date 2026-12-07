@@ -29,6 +29,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
     public InterleavedWrites Interleaved { get; } = new();
 
+    public int? PendingAlertMinutes { get; init; }
+
     public CapturingLogger<AdminUserService> AdminUserLogs { get; } = new();
 
     public CapturingLogger<AdminCommentService> AdminCommentLogs { get; } = new();
@@ -47,6 +49,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
         builder.UseSetting("FileStorage:BasePath", _testUploadPath);
         builder.UseSetting("FileStorage:BaseUrl", "/uploads");
+        if (PendingAlertMinutes is { } minutes)
+            builder.UseSetting("Moderation:PendingAlertMinutes", minutes.ToString());
 
         builder.ConfigureServices(services =>
         {

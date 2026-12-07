@@ -55,6 +55,7 @@ public class AdminOverviewTests
         Assert.Equal(0, counts.GetProperty("totalVenues").GetInt32());
         Assert.Equal(21, counts.GetProperty("totalComments").GetInt32());
         Assert.Equal(4, counts.GetProperty("commentsLast7Days").GetInt32());
+        Assert.Equal(5, counts.GetProperty("overduePendingComments").GetInt32());
 
         venueCount = 2;
         var refreshed = await client.GetFromJsonAsync<JsonElement>(OverviewPath);
@@ -79,6 +80,7 @@ public class AdminOverviewTests
         Assert.Equal(JsonValueKind.Null, counts.GetProperty("totalUsers").ValueKind);
         Assert.Equal(JsonValueKind.Null, counts.GetProperty("totalComments").ValueKind);
         Assert.Equal(JsonValueKind.Null, counts.GetProperty("commentsLast7Days").ValueKind);
+        Assert.Equal(JsonValueKind.Null, counts.GetProperty("overduePendingComments").ValueKind);
         Assert.Equal(9, counts.GetProperty("totalEvents").GetInt32());
         Assert.Equal(3, counts.GetProperty("upcomingEvents").GetInt32());
         Assert.Equal(2, counts.GetProperty("totalVenues").GetInt32());
@@ -91,7 +93,10 @@ public class AdminOverviewTests
 
         var counts = request.RequestUri!.AbsolutePath switch
         {
-            "/api/users/admin/overview-counts" => (object)new { totalUsers = 12, totalComments = 21, commentsLast7Days = 4 },
+            "/api/users/admin/overview-counts" => (object)new
+            {
+                totalUsers = 12, totalComments = 21, commentsLast7Days = 4, overduePendingComments = 5
+            },
             "/api/events/admin/overview-counts" => new { totalEvents = 9, upcomingEvents = 3 },
             "/api/venue/admin/overview-counts" => new { totalVenues = venueCount },
             _ => throw new InvalidOperationException($"Unexpected downstream URL: {request.RequestUri}")

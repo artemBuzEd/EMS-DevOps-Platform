@@ -15,4 +15,8 @@ public interface IAdminCommentService
         CancellationToken cancellationToken);
     Task<CommentModerationResult> RestoreAsync(int id, int version, string actorId,
         CancellationToken cancellationToken);
+    Task<CommentModerationResult> RetryAsync(RetryCommentsRequest request, string actorId,
+        CancellationToken cancellationToken);
+    Task<CommentModerationResult> ReleaseAsync(ReleaseCommentsRequest request, string actorId,
+        CancellationToken cancellationToken);
 }

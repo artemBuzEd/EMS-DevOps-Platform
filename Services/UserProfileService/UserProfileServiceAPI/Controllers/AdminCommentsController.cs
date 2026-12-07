@@ -41,6 +41,28 @@ public class AdminCommentsController(IAdminCommentService comments) : Controller
         return await comments.ApproveAsync(request, actorId, cancellationToken);
     }
 
+    [HttpPost("retry")]
+    public async Task<ActionResult<CommentModerationResult>> Retry(
+        RetryCommentsRequest request, CancellationToken cancellationToken)
+    {
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(actorId))
+            return Unauthorized();
+
+        return await comments.RetryAsync(request, actorId, cancellationToken);
+    }
+
+    [HttpPost("release")]
+    public async Task<ActionResult<CommentModerationResult>> Release(
+        ReleaseCommentsRequest request, CancellationToken cancellationToken)
+    {
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(actorId))
+            return Unauthorized();
+
+        return await comments.ReleaseAsync(request, actorId, cancellationToken);
+    }
+
     [HttpPost("{id:int}/restore")]
     public async Task<ActionResult<CommentModerationResult>> Restore(
         int id, RestoreCommentRequest request, CancellationToken cancellationToken)

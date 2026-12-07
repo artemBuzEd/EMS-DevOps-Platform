@@ -8,7 +8,15 @@ import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { ReviewCountRefresh } from "@/components/admin/reviewCount";
 import { StarRating } from "@/components/StarRating";
 import { inputClass, labelClass } from "@/components/events/create/formStyles";
-import { ApiError, approveComments, getAdminComments, rejectComment, restoreComment } from "@/lib/api";
+import {
+  ApiError,
+  approveComments,
+  getAdminComments,
+  rejectComment,
+  releaseComments,
+  restoreComment,
+  retryComments,
+} from "@/lib/api";
 import { formatShortDate, shortUserLabel } from "@/lib/format";
 import type {
   AdminComment,
@@ -50,13 +58,15 @@ type Filter = (typeof FILTERS)[number];
 type Rejection =
   | { kind: "single"; item: CommentVersion }
   | { kind: "bulk"; items: CommentVersion[]; queryString: string };
-type Action = "Approve" | "Reject" | "Restore";
-type Running = { action: "Approve" | "Restore"; ids: number[] };
+type Action = "Approve" | "Reject" | "Restore" | "Retry" | "Release";
+type Running = { action: Exclude<Action, "Reject">; ids: number[] };
 
 const resultMessages: Record<Action, { changed: string; skipped: string }> = {
   Approve: { changed: "Comment approved.", skipped: "This comment is no longer In Review." },
   Reject: { changed: "Comment rejected.", skipped: "This comment can no longer be rejected." },
   Restore: { changed: "Comment restored.", skipped: "This comment is already published." },
+  Retry: { changed: "Comment sent to the model again.", skipped: "This comment is no longer Pending." },
+  Release: { changed: "Comment released.", skipped: "This comment is no longer Pending." },
 };
 
 function versionOf({ id, version }: AdminComment): CommentVersion {
@@ -71,6 +81,21 @@ function staleMessage(count: number): string {
 
 function canReject({ status }: AdminComment): boolean {
   return status === "Published" || status === "InReview";
+}
+
+function isPending({ status }: AdminComment): boolean {
+  return status === "Pending";
+}
+
+// rows that at least one bulk action applies to
+function canSelect(comment: AdminComment): boolean {
+  return canReject(comment) || isPending(comment);
+}
+
+function releaseWarning(count: number): string {
+  return count === 1
+    ? "Release this comment? It will be published without a toxicity score."
+    : `Release ${count} comments? They will be published without a toxicity score.`;
 }
 
 function hrefFor(query: URLSearchParams): string {
@@ -279,6 +304,30 @@ function Comments() {
             false,
             () => restoreComment(item),
           )}
+          onRetry={(item) => run(
+            { action: "Retry", ids: [item.id] },
+            "Send this comment to the model again?",
+            false,
+            () => retryComments([item.id]),
+          )}
+          onRetrySelected={(items) => run(
+            { action: "Retry", ids: items.map((item) => item.id) },
+            `Send ${items.length} ${items.length === 1 ? "comment" : "comments"} to the model again?`,
+            true,
+            () => retryComments(items.map((item) => item.id)),
+          )}
+          onRelease={(item) => run(
+            { action: "Release", ids: [item.id] },
+            releaseWarning(1),
+            false,
+            () => releaseComments([item]),
+          )}
+          onReleaseSelected={(items) => run(
+            { action: "Release", ids: items.map((item) => item.id) },
+            releaseWarning(items.length),
+            true,
+            () => releaseComments(items),
+          )}
         />
       )}
 
@@ -316,6 +365,10 @@ function Results({
   onApprove,
   onApproveSelected,
   onRestore,
+  onRetry,
+  onRetrySelected,
+  onRelease,
+  onReleaseSelected,
 }: {
   data: PagedResult<AdminComment>;
   filtered: boolean;
@@ -327,6 +380,10 @@ function Results({
   onApprove: (item: CommentVersion) => void;
   onApproveSelected: (items: CommentVersion[]) => void;
   onRestore: (item: CommentVersion) => void;
+  onRetry: (item: CommentVersion) => void;
+  onRetrySelected: (items: CommentVersion[]) => void;
+  onRelease: (item: CommentVersion) => void;
+  onReleaseSelected: (items: CommentVersion[]) => void;
 }) {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
 
@@ -339,10 +396,12 @@ function Results({
   }
 
   const totalPages = Math.ceil(totalCount / pageSize);
-  const selectableIds = items.filter(canReject).map((comment) => comment.id);
+  const selectableIds = items.filter(canSelect).map((comment) => comment.id);
   const allSelected = selectableIds.length > 0 && selectedIds.length === selectableIds.length;
   const selected = items.filter((comment) => selectedIds.includes(comment.id));
   const approvable = selected.filter((comment) => comment.status === "InReview").map(versionOf);
+  const rejectable = selected.filter(canReject).map(versionOf);
+  const pending = selected.filter(isPending).map(versionOf);
 
   return (
     <>
@@ -367,7 +426,7 @@ function Results({
                 disabled={selectableIds.length === 0}
                 onChange={(event) => setSelectedIds(event.target.checked ? selectableIds : [])}
               />
-              Select all Published and In Review comments on this page
+              Select all Published, In Review and Pending comments on this page
             </label>
             <div className="flex flex-wrap gap-3">
               <button
@@ -380,8 +439,24 @@ function Results({
               </button>
               <button
                 type="button"
-                disabled={selectedIds.length === 0 || running !== null}
-                onClick={() => onRejectSelected(selected.map(versionOf))}
+                disabled={pending.length === 0 || running !== null}
+                onClick={() => onRetrySelected(pending)}
+                className={`${secondaryButton} disabled:pointer-events-none disabled:opacity-50`}
+              >
+                Retry selected
+              </button>
+              <button
+                type="button"
+                disabled={pending.length === 0 || running !== null}
+                onClick={() => onReleaseSelected(pending)}
+                className={`${secondaryButton} disabled:pointer-events-none disabled:opacity-50`}
+              >
+                Release selected
+              </button>
+              <button
+                type="button"
+                disabled={rejectable.length === 0 || running !== null}
+                onClick={() => onRejectSelected(rejectable)}
                 className={`${secondaryButton} text-error disabled:pointer-events-none disabled:opacity-50`}
               >
                 Reject selected
@@ -402,6 +477,8 @@ function Results({
                 onReject={onReject}
                 onApprove={onApprove}
                 onRestore={onRestore}
+                onRetry={onRetry}
+                onRelease={onRelease}
               />
             ))}
           </ul>
@@ -518,6 +595,8 @@ function CommentRow({
   onReject,
   onApprove,
   onRestore,
+  onRetry,
+  onRelease,
 }: {
   comment: AdminComment;
   filterHref: (key: Filter, value: string) => string;
@@ -527,6 +606,8 @@ function CommentRow({
   onReject: (item: CommentVersion) => void;
   onApprove: (item: CommentVersion) => void;
   onRestore: (item: CommentVersion) => void;
+  onRetry: (item: CommentVersion) => void;
+  onRelease: (item: CommentVersion) => void;
 }) {
   const author =
     `${comment.authorFirstName} ${comment.authorLastName}`.trim() || shortUserLabel(comment.authorId);
@@ -547,7 +628,7 @@ function CommentRow({
           aria-label={`Select comment ${comment.id} by ${author}`}
           className={checkboxClass}
           checked={selected}
-          disabled={!canReject(comment)}
+          disabled={!canSelect(comment)}
           onChange={(event) => onSelectionChange(event.target.checked)}
         />
       </label>
@@ -597,6 +678,26 @@ function CommentRow({
           >
             {runningHere === "Approve" ? "Approving…" : "Approve"}
           </button>
+        )}
+        {isPending(comment) && (
+          <>
+            <button
+              type="button"
+              onClick={() => onRetry(versionOf(comment))}
+              disabled={running !== null}
+              className={`${secondaryButton} disabled:opacity-50`}
+            >
+              {runningHere === "Retry" ? "Retrying…" : "Retry"}
+            </button>
+            <button
+              type="button"
+              onClick={() => onRelease(versionOf(comment))}
+              disabled={running !== null}
+              className={`${secondaryButton} disabled:opacity-50`}
+            >
+              {runningHere === "Release" ? "Releasing…" : "Release"}
+            </button>
+          </>
         )}
         {canReject(comment) && (
           <button

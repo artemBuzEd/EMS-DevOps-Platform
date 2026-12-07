@@ -1,5 +1,6 @@
 using BLL.DTOs.Request.UserComment;
 using BLL.DTOs.Responce;
+using BLL.Moderation;
 using BLL.Services.Contracts;
 using DAL.Entities;
 using DAL.Entities.HelpModels;
@@ -44,42 +45,87 @@ public class AdminCommentService(
         ChangeStatusAsync("Restore", [new CommentVersion(id, version)], [CommentStatus.Rejected],
             CommentStatus.Published, actorId, null, null, cancellationToken);
 
-    private async Task<CommentModerationResult> ChangeStatusAsync(
+    public Task<CommentModerationResult> ReleaseAsync(ReleaseCommentsRequest request, string actorId,
+        CancellationToken cancellationToken) =>
+        ChangeStatusAsync("Release", request.Items, [CommentStatus.Pending], CommentStatus.Published,
+            actorId, null, null, cancellationToken, isRelease: true);
+
+    public Task<CommentModerationResult> RetryAsync(RetryCommentsRequest request, string actorId,
+        CancellationToken cancellationToken)
+    {
+        var requestedAt = DateTime.UtcNow;
+        return RunAsync("Retry", request.Ids.Distinct().Order().ToArray(), actorId, RetryOneAsync,
+            _ => Task.CompletedTask, cancellationToken);
+
+        async Task<bool> RetryOneAsync(int id)
+        {
+            if (!await unitOfWork.UserCommentRepository.LockPendingAsync(id, cancellationToken))
+                return false;
+
+            // loaded after the lock so the request carries the text that will be scored
+            var comment = await unitOfWork.UserCommentRepository.GetByIdAsync(id);
+            comment.StartModerationAttempt();
+            unitOfWork.ModerationRepository.AddRequest(
+                ModerationRequests.For(comment, correlationId: null, requestedAt));
+            await unitOfWork.CompleteAsync(cancellationToken);
+            return true;
+        }
+    }
+
+    private Task<CommentModerationResult> ChangeStatusAsync(
         string action, CommentVersion[] items, CommentStatus[] from, CommentStatus to, string actorId,
-        string? reasonCode, string? note, CancellationToken cancellationToken)
+        string? reasonCode, string? note, CancellationToken cancellationToken, bool isRelease = false)
     {
         // an id sent twice counts at its oldest version
         var versions = items.GroupBy(item => item.Id)
             .ToDictionary(group => group.Key, group => group.Min(item => item.Version));
-        var requestedIds = versions.Keys.Order().ToArray();
-        var changed = new HashSet<int>();
         var sampleDecision = to == CommentStatus.Rejected
             ? TrainingSampleDecision.Rejected
             : TrainingSampleDecision.Published;
+        var decidedAt = DateTime.UtcNow;
+
+        return RunAsync(action, versions.Keys.Order().ToArray(), actorId,
+            id => unitOfWork.UserCommentRepository.SetModerationDecisionAsync(id, versions[id], from, to,
+                actorId, decidedAt, reasonCode, note, endsAttempt: isRelease, cancellationToken),
+            async comments =>
+            {
+                // releasing is not a judgement of the content
+                if (isRelease)
+                    return;
+
+                // Record the sample time after the comment rows are locked
+                var recordedAt = DateTime.UtcNow;
+                foreach (var comment in comments)
+                {
+                    await unitOfWork.TrainingSampleRepository.UpsertAdminDecisionAsync(
+                        comment, sampleDecision, reasonCode, note, recordedAt, cancellationToken);
+                }
+            },
+            cancellationToken, versions, reasonCode, note);
+    }
+
+    // changes each comment and follows up on the changed ones in one transaction
+    private async Task<CommentModerationResult> RunAsync(
+        string action, int[] requestedIds, string actorId,
+        Func<int, Task<bool>> change, Func<IReadOnlyList<UserComment>, Task> followUp,
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<int, int>? versions = null, string? reasonCode = null, string? note = null)
+    {
+        var changed = new HashSet<int>();
         Dictionary<int, UserComment> found;
-        var repository = unitOfWork.UserCommentRepository;
 
         await unitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
-            var decidedAt = DateTime.UtcNow;
             foreach (var id in requestedIds)
             {
-                if (await repository.SetModerationDecisionAsync(id, versions[id], from, to, actorId, decidedAt,
-                        reasonCode, note, cancellationToken))
+                if (await change(id))
                     changed.Add(id);
             }
 
-            var comments = await repository.FindByCondition(c => requestedIds.Contains(c.id));
+            var comments = await unitOfWork.UserCommentRepository.FindByCondition(c => requestedIds.Contains(c.id));
             found = comments.ToDictionary(c => c.id);
-
-            // Record the sample time after the comment rows are locked
-            var recordedAt = DateTime.UtcNow;
-            foreach (var comment in comments.Where(c => changed.Contains(c.id)))
-            {
-                await unitOfWork.TrainingSampleRepository.UpsertAdminDecisionAsync(
-                    comment, sampleDecision, reasonCode, note, recordedAt, cancellationToken);
-            }
+            await followUp(comments.Where(c => changed.Contains(c.id)).ToList());
 
             await unitOfWork.CommitTransactionAsync(cancellationToken);
         }
@@ -90,7 +136,8 @@ public class AdminCommentService(
         }
 
         var stale = requestedIds
-            .Where(id => !changed.Contains(id) && found.TryGetValue(id, out var c) && c.version != versions[id])
+            .Where(id => !changed.Contains(id) && versions is not null
+                         && found.TryGetValue(id, out var c) && c.version != versions[id])
             .ToArray();
         var result = new CommentModerationResult(
             requestedIds.Where(changed.Contains).ToArray(),

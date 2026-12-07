@@ -53,6 +53,12 @@ public class UserCommentRepository : GenericRepository<UserComment>, IUserCommen
             .ToListAsync();
     }
 
+    // the wait is timed from the same request the author sees and a comment without one is overdue
+    public Task<long> CountPendingRequestedBeforeAsync(DateTime cutoff, CancellationToken cancellationToken) =>
+        _table.LongCountAsync(c => c.status == CommentStatus.Pending && !_context.ModerationOutbox
+            .Any(request => request.moderation_attempt_id == c.current_moderation_attempt_id
+                            && request.created_at >= cutoff), cancellationToken);
+
     public Task<UserInfoAndComment?> GetUserInfoByCommentId(int commentId)
     {
         var comment = Published
@@ -131,7 +137,8 @@ public class UserCommentRepository : GenericRepository<UserComment>, IUserCommen
 
     public async Task<bool> SetModerationDecisionAsync(int id, int version, CommentStatus[] allowedFrom,
         CommentStatus to,
-        string actorId, DateTime decidedAt, string? reasonCode, string? note, CancellationToken cancellationToken)
+        string actorId, DateTime decidedAt, string? reasonCode, string? note, bool endsAttempt,
+        CancellationToken cancellationToken)
     {
         var updated = await _table
             .Where(c => c.id == id && c.version == version && allowedFrom.Contains(c.status))
@@ -141,8 +148,20 @@ public class UserCommentRepository : GenericRepository<UserComment>, IUserCommen
                 .SetProperty(c => c.decision_actor_id, actorId)
                 .SetProperty(c => c.decision_at, decidedAt)
                 .SetProperty(c => c.decision_reason_code, reasonCode)
-                .SetProperty(c => c.decision_note, note), cancellationToken);
+                .SetProperty(c => c.decision_note, note)
+                // a result for an ended attempt is ignored
+                .SetProperty(c => c.current_moderation_attempt_id,
+                    c => endsAttempt ? null : c.current_moderation_attempt_id), cancellationToken);
         return updated == 1;
+    }
+
+    // writing the row back unchanged locks it so the text and status hold until commit
+    public async Task<bool> LockPendingAsync(int id, CancellationToken cancellationToken)
+    {
+        var locked = await _table
+            .Where(c => c.id == id && c.status == CommentStatus.Pending)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.status, c => c.status), cancellationToken);
+        return locked == 1;
     }
 
     public async Task<bool> ApplyModelJudgementAsync(int id, Guid attemptId, int version, ModelJudgement judgement,

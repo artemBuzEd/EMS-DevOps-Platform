@@ -9,4 +9,5 @@ public class ModerationOptions
     public decimal RejectThreshold { get; set; } = 0.90m;
     public decimal HateReviewThreshold { get; set; } = 0.30m;
     public bool AutoRejectEnabled { get; set; }
+    public int PendingAlertMinutes { get; set; } = 5;
 }

@@ -111,6 +111,8 @@ builder.Services.AddScoped<IValidator<UserProfileCreateRequestDTO>, UserProfileC
 builder.Services.AddScoped<IValidator<UserEventCalendarCreateRequestDTO>, UserEventCalendarCreateValidation>();
 builder.Services.AddScoped<IValidator<RejectCommentsRequest>, RejectCommentsValidation>();
 builder.Services.AddScoped<IValidator<ApproveCommentsRequest>, ApproveCommentsValidation>();
+builder.Services.AddScoped<IValidator<RetryCommentsRequest>, RetryCommentsValidation>();
+builder.Services.AddScoped<IValidator<ReleaseCommentsRequest>, ReleaseCommentsValidation>();
 //Update Validators
 builder.Services.AddScoped<IValidator<UserCommentUpdateRequestDTO>, UserCommentUpdateValidation>();
 builder.Services.AddScoped<IValidator<UserProfileUpdateRequestDTO>, UserProfileUpdateValidation>();

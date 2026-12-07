@@ -18,7 +18,10 @@ public interface IUserCommentRepository : IGenericRepository<UserComment>
     Task<PagedList<UserComment>> GetForAdminAsync(AdminCommentParameters parameters, CancellationToken cancellationToken);
     Task<bool> SetModerationDecisionAsync(int id, int version, CommentStatus[] allowedFrom,
         CommentStatus to,
-        string actorId, DateTime decidedAt, string? reasonCode, string? note, CancellationToken cancellationToken);
+        string actorId, DateTime decidedAt, string? reasonCode, string? note, bool endsAttempt,
+        CancellationToken cancellationToken);
+    Task<long> CountPendingRequestedBeforeAsync(DateTime cutoff, CancellationToken cancellationToken);
+    Task<bool> LockPendingAsync(int id, CancellationToken cancellationToken);
     Task<bool> ApplyModelJudgementAsync(int id, Guid attemptId, int version, ModelJudgement judgement,
         CancellationToken cancellationToken);
 }

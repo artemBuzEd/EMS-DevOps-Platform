@@ -1,14 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { ApiError, getAdminOverview } from "@/lib/api";
 import type { AdminOverview } from "@/lib/types";
 import { useResource } from "@/lib/useResource";
 
-const cards: { title: string; counts: [string, keyof AdminOverview][] }[] = [
+// a count links to its list only when it is above zero
+const cards: { title: string; counts: [label: string, field: keyof AdminOverview, href?: string][] }[] = [
   { title: "Users", counts: [["Total", "totalUsers"]] },
   { title: "Events", counts: [["Total", "totalEvents"], ["Upcoming", "upcomingEvents"]] },
   { title: "Venues", counts: [["Total", "totalVenues"]] },
-  { title: "Comments", counts: [["Total", "totalComments"], ["Last 7 days", "commentsLast7Days"]] },
+  {
+    title: "Comments",
+    counts: [
+      ["Total", "totalComments"],
+      ["Last 7 days", "commentsLast7Days"],
+      ["Overdue Pending", "overduePendingComments", "/admin/comments?status=Pending&sort=oldest"],
+    ],
+  },
 ];
 
 export default function AdminOverviewPage() {
@@ -46,7 +55,7 @@ export default function AdminOverviewPage() {
             <section key={title} className="card-glow rounded-[var(--radius-card)] p-6 lg:p-8">
               <h2 className="text-xl font-medium tracking-tight text-primary">{title}</h2>
               <dl className="mt-5 flex flex-wrap gap-x-8 gap-y-4 border-t border-white/[0.08] pt-5">
-                {counts.map(([label, field]) => {
+                {counts.map(([label, field, href]) => {
                   const count = overview.data[field];
                   return (
                     <div key={field} className="min-w-0 flex-1 basis-24">
@@ -55,7 +64,17 @@ export default function AdminOverviewPage() {
                         <dd className="mt-2 text-sm text-muted">Unavailable</dd>
                       ) : (
                         <dd className="mt-1 text-3xl font-semibold tracking-headline tabular-nums text-primary">
-                          {count.toLocaleString()}
+                          {href && count > 0 ? (
+                            <Link
+                              href={href}
+                              aria-label={`${label}: ${count}. Show Pending comments`}
+                              className="rounded underline decoration-white/25 underline-offset-4 hover:decoration-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo"
+                            >
+                              {count.toLocaleString()}
+                            </Link>
+                          ) : (
+                            count.toLocaleString()
+                          )}
                         </dd>
                       )}
                     </div>

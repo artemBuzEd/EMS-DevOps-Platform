@@ -356,6 +356,14 @@ export function approveComments(items: CommentVersion[]) {
   return moderateComment("approve", { items });
 }
 
+export function retryComments(ids: number[]) {
+  return moderateComment("retry", { ids });
+}
+
+export function releaseComments(items: CommentVersion[]) {
+  return moderateComment("release", { items });
+}
+
 export function restoreComment({ id, version }: CommentVersion) {
   return moderateComment(`${id}/restore`, { version });
 }

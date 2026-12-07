@@ -1,10 +1,13 @@
 using BLL.DTOs.Responce;
+using BLL.Moderation;
 using BLL.Services.Contracts;
 using DAL.UoW;
+using Microsoft.Extensions.Options;
 
 namespace BLL.Services;
 
-public class AdminOverviewService(IUnitOfWork unitOfWork) : IAdminOverviewService
+public class AdminOverviewService(IUnitOfWork unitOfWork, IOptions<ModerationOptions> moderation)
+    : IAdminOverviewService
 {
     public async Task<UserOverviewCounts> GetCountsAsync(CancellationToken cancellationToken)
     {
@@ -16,7 +19,9 @@ public class AdminOverviewService(IUnitOfWork unitOfWork) : IAdminOverviewServic
         var totalComments = await unitOfWork.UserCommentRepository.CountAsync(cancellationToken);
         var recentComments = await unitOfWork.UserCommentRepository.CountAsync(cancellationToken,
             comment => comment.added_at >= firstDate && comment.added_at < tomorrow);
+        var overduePending = await unitOfWork.UserCommentRepository.CountPendingRequestedBeforeAsync(
+            DateTime.UtcNow.AddMinutes(-moderation.Value.PendingAlertMinutes), cancellationToken);
 
-        return new UserOverviewCounts(totalUsers, totalComments, recentComments);
+        return new UserOverviewCounts(totalUsers, totalComments, recentComments, overduePending);
     }
 }
