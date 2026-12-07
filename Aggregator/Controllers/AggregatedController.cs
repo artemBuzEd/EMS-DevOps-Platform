@@ -127,7 +127,9 @@ public class AggregatedController : ControllerBase
                 CommentText = comment.comment,
                 Rating = comment.rating,
                 CreatedAt = comment.added_at,
-                IsChanged = comment.is_changed
+                IsChanged = comment.is_changed,
+                Status = comment.status,
+                AwaitingSince = comment.awaiting_since
             });
 
             var enrichedCalendars = calendars.Select(calendar =>

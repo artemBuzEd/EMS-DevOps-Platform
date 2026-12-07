@@ -9,4 +9,6 @@ public class UserCommentDto
     public int Rating { get; set; }
     public DateTime CreatedAt { get; set; }
     public bool IsChanged { get; set; } = false;
+    public string? Status { get; set; }
+    public DateTime? AwaitingSince { get; set; }
 }
