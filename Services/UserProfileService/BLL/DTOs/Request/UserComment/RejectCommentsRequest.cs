@@ -1,3 +1,3 @@
 namespace BLL.DTOs.Request.UserComment;
 
-public sealed record RejectCommentsRequest(int[] Ids, string ReasonCode, string? Note);
+public sealed record RejectCommentsRequest(CommentVersion[] Items, string ReasonCode, string? Note);

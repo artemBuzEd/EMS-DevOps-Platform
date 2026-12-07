@@ -781,7 +781,7 @@ public class CommentModerationTests : IDisposable
     private async Task AdminApprove(int id)
     {
         using var request = Request(HttpMethod.Post, $"{AdminUrl}/approve", TestAuthHandler.DefaultSub, "admin");
-        request.Content = JsonContent.Create(new { ids = new[] { id } });
+        request.Content = JsonContent.Create(new { items = new[] { new { id, version = 1 } } });
         using var response = await _client.SendAsync(request);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
@@ -789,7 +789,7 @@ public class CommentModerationTests : IDisposable
     private async Task AdminReject(int id)
     {
         using var request = Request(HttpMethod.Post, $"{AdminUrl}/reject", TestAuthHandler.DefaultSub, "admin");
-        request.Content = JsonContent.Create(new { ids = new[] { id }, reasonCode = "spam" });
+        request.Content = JsonContent.Create(new { items = new[] { new { id, version = 1 } }, reasonCode = "spam" });
         using var response = await _client.SendAsync(request);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }

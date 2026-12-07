@@ -118,11 +118,11 @@ public class AdminCommentsTests
                         {"totalCount":2,"page":1,"pageSize":20,"items":[
                           {"id":1,"authorId":"a","authorFirstName":"Olena","authorLastName":"Koval",
                            "eventId":"{{LiveEventId}}","text":"Rude","rating":1,"addedAt":"2026-03-02T00:00:00",
-                           "status":"InReview","reasonCode":null,"modelLabel":"offensive","toxicityScore":0.9,
+                           "status":"InReview","version":3,"reasonCode":null,"modelLabel":"offensive","toxicityScore":0.9,
                            "hateProbability":0.05,"modelVersion":"toxicity-v1"},
                           {"id":2,"authorId":"b","authorFirstName":"Ivan","authorLastName":"Bondar",
                            "eventId":"{{LiveEventId}}","text":"Fine","rating":5,"addedAt":"2026-03-02T00:00:00",
-                           "status":"Published","reasonCode":null,"modelLabel":null,"toxicityScore":null,
+                           "status":"Published","version":1,"reasonCode":null,"modelLabel":null,"toxicityScore":null,
                            "hateProbability":null,"modelVersion":null}]}
                         """, Encoding.UTF8, "application/json")
                 });
@@ -138,6 +138,7 @@ public class AdminCommentsTests
         Assert.Equal(0.9, items[0].GetProperty("toxicityScore").GetDouble());
         Assert.Equal(0.05, items[0].GetProperty("hateProbability").GetDouble());
         Assert.Equal("toxicity-v1", items[0].GetProperty("modelVersion").GetString());
+        Assert.Equal(new[] { 3, 1 }, items.Select(item => item.GetProperty("version").GetInt32()));
         foreach (var field in new[] { "modelLabel", "toxicityScore", "hateProbability", "modelVersion" })
             Assert.Equal(JsonValueKind.Null, items[1].GetProperty(field).ValueKind);
     }
@@ -249,7 +250,8 @@ public class AdminCommentsTests
                 text = $"<b>Comment {index + 1}</b>",
                 rating = 4,
                 addedAt = new DateTime(2026, 3, 2),
-                status
+                status,
+                version = 1
             }),
             totalCount = eventIds.Length == 0 ? 0 : 7,
             page = 2,

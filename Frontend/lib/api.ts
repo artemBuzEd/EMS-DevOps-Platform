@@ -5,6 +5,7 @@ import type {
   AdminUser,
   Comment,
   CommentModerationResult,
+  CommentVersion,
   CreateEventCalendarRequest,
   CreateEventRequest,
   CreateVenueRequest,
@@ -347,23 +348,23 @@ export async function getAdminComments(
   return (await res.json()) as PagedResult<AdminComment>;
 }
 
-export function rejectComment(ids: number[], reasonCode: string, note: string) {
-  return moderateComment("reject", { ids, reasonCode, note: note || null });
+export function rejectComment(items: CommentVersion[], reasonCode: string, note: string) {
+  return moderateComment("reject", { items, reasonCode, note: note || null });
 }
 
-export function approveComments(ids: number[]) {
-  return moderateComment("approve", { ids });
+export function approveComments(items: CommentVersion[]) {
+  return moderateComment("approve", { items });
 }
 
-export function restoreComment(id: number) {
-  return moderateComment(`${id}/restore`);
+export function restoreComment({ id, version }: CommentVersion) {
+  return moderateComment(`${id}/restore`, { version });
 }
 
-async function moderateComment(path: string, body?: object): Promise<CommentModerationResult> {
+async function moderateComment(path: string, body: object): Promise<CommentModerationResult> {
   const res = await authedFetch(`${BASE_URL}/api/users/admin/comments/${path}`, {
     method: "POST",
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
     throw new ApiError(res.status, `Comment moderation failed (${res.status})`);

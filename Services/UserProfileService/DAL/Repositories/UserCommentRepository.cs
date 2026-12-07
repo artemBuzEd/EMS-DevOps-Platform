@@ -129,10 +129,12 @@ public class UserCommentRepository : GenericRepository<UserComment>, IUserCommen
             cancellationToken);
     }
 
-    public async Task<bool> SetModerationDecisionAsync(int id, CommentStatus[] allowedFrom, CommentStatus to,
+    public async Task<bool> SetModerationDecisionAsync(int id, int version, CommentStatus[] allowedFrom,
+        CommentStatus to,
         string actorId, DateTime decidedAt, string? reasonCode, string? note, CancellationToken cancellationToken)
     {
-        var updated = await _table.Where(c => c.id == id && allowedFrom.Contains(c.status))
+        var updated = await _table
+            .Where(c => c.id == id && c.version == version && allowedFrom.Contains(c.status))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(c => c.status, to)
                 .SetProperty(c => c.decision_source, CommentDecisionSource.Admin)

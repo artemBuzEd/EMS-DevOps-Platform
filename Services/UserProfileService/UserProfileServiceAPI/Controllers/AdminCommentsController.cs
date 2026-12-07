@@ -42,12 +42,13 @@ public class AdminCommentsController(IAdminCommentService comments) : Controller
     }
 
     [HttpPost("{id:int}/restore")]
-    public async Task<ActionResult<CommentModerationResult>> Restore(int id, CancellationToken cancellationToken)
+    public async Task<ActionResult<CommentModerationResult>> Restore(
+        int id, RestoreCommentRequest request, CancellationToken cancellationToken)
     {
         var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrEmpty(actorId))
             return Unauthorized();
 
-        return await comments.RestoreAsync(id, actorId, cancellationToken);
+        return await comments.RestoreAsync(id, request.Version, actorId, cancellationToken);
     }
 }

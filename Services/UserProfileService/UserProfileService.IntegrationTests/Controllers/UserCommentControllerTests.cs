@@ -301,8 +301,9 @@ public class UserCommentControllerTests : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Post,
             reject ? $"{ModerationUrl}/reject" : $"{ModerationUrl}/{id}/restore");
         Authenticate(request, TestAuthHandler.DefaultSub, "admin");
-        if (reject)
-            request.Content = JsonContent.Create(new { ids = new[] { id }, reasonCode = "spam" });
+        request.Content = reject
+            ? JsonContent.Create(new { items = new[] { new { id, version = 1 } }, reasonCode = "spam" })
+            : JsonContent.Create(new { version = 1 });
 
         using var response = await _client.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

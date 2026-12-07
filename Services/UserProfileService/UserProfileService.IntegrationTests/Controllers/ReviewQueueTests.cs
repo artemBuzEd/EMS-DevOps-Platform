@@ -1,11 +1,13 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using DAL.Entities;
 using DAL.EntityConfig;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
 using UserProfileService.IntegrationTests.Infrastructure;
 
@@ -94,7 +96,7 @@ public class ReviewQueueTests : IDisposable
     [InlineData(0, HttpStatusCode.BadRequest)]
     [InlineData(100, HttpStatusCode.OK)]
     [InlineData(101, HttpStatusCode.BadRequest)]
-    public async Task ApproveTakesOneToOneHundredIds(int count, HttpStatusCode expected)
+    public async Task ApproveTakesOneToOneHundredComments(int count, HttpStatusCode expected)
     {
         using var response = await Approve(Enumerable.Range(1, count).ToArray());
 
@@ -169,7 +171,7 @@ public class ReviewQueueTests : IDisposable
         var (id, _) = await CommentScoredIntoReview();
         using var reject = await Reject(id);
 
-        using var restore = await _client.PostAsync($"{AdminUrl}/{id}/restore", null);
+        using var restore = await Restore(id);
 
         await AssertResult(restore, changed: [id], skipped: [], notFound: []);
         var sample = (await Samples()).Should().ContainSingle().Subject;
@@ -229,12 +231,12 @@ public class ReviewQueueTests : IDisposable
         untouched.text.Should().Be("Rude words");
         untouched.decision.Should().Be(TrainingSampleDecision.Published);
         untouched.toxicity_score.Should().BeApproximately(0.90, 1e-9);
-        using var early = await Reject(id);
+        using var early = await Reject((id, 2));
         await AssertResult(early, changed: [], skipped: [id], notFound: []);
 
         var request = await _factory.RequestForAsync(id);
         await _factory.DeliverResultAsync(ModerationPipeline.Scored(request, 0.60, 0.35, 0.05, "hate"));
-        using var reject = await Reject(id);
+        using var reject = await Reject((id, 2));
 
         await AssertResult(reject, changed: [id], skipped: [], notFound: []);
         var sample = (await Samples()).Should().ContainSingle().Subject;
@@ -310,6 +312,140 @@ public class ReviewQueueTests : IDisposable
             rows[InReview].GetProperty(field).ValueKind.Should().Be(JsonValueKind.Null);
     }
 
+    [Fact]
+    public async Task AdminRowsCarryTheVersionThatATextEditRaises()
+    {
+        var (id, _) = await CommentScoredIntoReview();
+        (await LoadedVersion(id)).Should().Be(1);
+
+        await EditAsAuthor(id, "Completely different words");
+
+        (await LoadedVersion(id)).Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("approve", false)]
+    [InlineData("approve", true)]
+    [InlineData("reject", false)]
+    [InlineData("reject", true)]
+    public async Task DecisionOnTextTheAdminHasNotSeenIsReportedStale(string action, bool rescored)
+    {
+        var (id, _) = await CommentScoredIntoReview();
+        var loaded = (id, await LoadedVersion(id));
+        await EditAsAuthor(id, "Completely different words");
+        if (rescored)
+        {
+            var request = await _factory.RequestForAsync(id);
+            await _factory.DeliverResultAsync(ModerationPipeline.Scored(request, 0.05, 0.85, 0.10, "offensive"));
+        }
+        var before = await StoredComment(id);
+        var cache = _factory.Services.GetRequiredService<IDistributedCache>();
+        await VisibleToOthers($"{CommentsUrl}/ByUserId/{AuthorId}");
+
+        using var response = await (action == "approve" ? Approve(loaded) : Reject(loaded));
+
+        await AssertResult(response, changed: [], skipped: [], notFound: [], stale: [id]);
+        (await StoredComment(id)).Should().BeEquivalentTo(before, options => options.Excluding(c => c.user));
+        (await Samples()).Should().BeEmpty();
+        (await cache.GetAsync($"userComments_userId:{AuthorId}")).Should().NotBeNull();
+        var log = _factory.AdminCommentLogs.Entries.Should().ContainSingle().Subject;
+        log.Properties["@Changed"].As<IEnumerable<int>>().Should().BeEmpty();
+        log.Properties["@Stale"].As<IEnumerable<int>>().Should().Equal(id);
+    }
+
+    [Theory]
+    [InlineData("approve", CommentStatus.Published)]
+    [InlineData("reject", CommentStatus.Rejected)]
+    public async Task DecisionAtTheLoadedVersionApplies(string action, CommentStatus expected)
+    {
+        var (id, _) = await CommentScoredIntoReview();
+        await EditAsAuthor(id, "Completely different words");
+        var request = await _factory.RequestForAsync(id);
+        await _factory.DeliverResultAsync(ModerationPipeline.Scored(request, 0.05, 0.85, 0.10, "offensive"));
+        var loaded = (id, await LoadedVersion(id));
+
+        using var response = await (action == "approve" ? Approve(loaded) : Reject(loaded));
+
+        await AssertResult(response, changed: [id], skipped: [], notFound: [], stale: []);
+        (await StoredComment(id)).status.Should().Be(expected);
+        (await Samples()).Should().ContainSingle().Which.text.Should().Be("Completely different words");
+    }
+
+    [Fact]
+    public async Task BulkDecisionSortsEachCommentIntoItsOwnList()
+    {
+        var (edited, _) = await CommentScoredIntoReview();
+        var loaded = (edited, await LoadedVersion(edited));
+        await EditAsAuthor(edited, "Completely different words");
+
+        using var response = await Approve((InReview, 1), loaded, (Rejected, 1), (99, 1));
+
+        await AssertResult(response, changed: [InReview], skipped: [Rejected], notFound: [99], stale: [edited]);
+        (await StoredComment(edited)).status.Should().Be(CommentStatus.Pending);
+        (await Samples()).Select(sample => sample.comment_id).Should().Equal(InReview);
+    }
+
+    [Theory]
+    [InlineData("approve", """{"items":[{"id":1}]}""")]
+    [InlineData("approve", """{"items":[{"id":1,"version":null}]}""")]
+    [InlineData("approve", """{"items":[{"id":1,"version":1},{"id":2}]}""")]
+    [InlineData("approve", """{"items":[{"version":1}]}""")]
+    [InlineData("approve", """{"items":[null]}""")]
+    [InlineData("approve", """{"ids":[1]}""")]
+    [InlineData("reject", """{"items":[{"id":1}],"reasonCode":"spam"}""")]
+    public async Task DecisionWithoutAVersionIsRejected(string action, string body)
+    {
+        using var response = await _client.PostAsync($"{AdminUrl}/{action}",
+            new StringContent(body, Encoding.UTF8, "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await StoredComment(InReview)).status.Should().Be(CommentStatus.InReview);
+    }
+
+    [Fact]
+    public async Task RestoreOfTextTheAdminHasNotSeenIsReportedStale()
+    {
+        var (id, _) = await CommentScoredIntoReview();
+        using var firstReject = await Reject(id);
+        var loaded = await LoadedVersion(id);
+        using var elsewhere = await Restore(id, loaded);
+        await EditAsAuthor(id, "Completely different words");
+        var request = await _factory.RequestForAsync(id);
+        await _factory.DeliverResultAsync(ModerationPipeline.Scored(request, 0.05, 0.85, 0.10, "offensive"));
+        using var secondReject = await Reject((id, 2));
+        var sample = (await Samples()).Single();
+
+        using var response = await Restore(id, loaded);
+
+        await AssertResult(response, changed: [], skipped: [], notFound: [], stale: [id]);
+        (await StoredComment(id)).status.Should().Be(CommentStatus.Rejected);
+        (await Samples()).Should().ContainSingle().Which.Should().BeEquivalentTo(sample);
+        using var reviewed = await Restore(id, await LoadedVersion(id));
+        await AssertResult(reviewed, changed: [id], skipped: [], notFound: []);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"version":null}""")]
+    public async Task RestoreWithoutAVersionIsRejected(string body)
+    {
+        using var response = await _client.PostAsync($"{AdminUrl}/{Rejected}/restore",
+            new StringContent(body, Encoding.UTF8, "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await StoredComment(Rejected)).status.Should().Be(CommentStatus.Rejected);
+    }
+
+    private Task<HttpResponseMessage> Restore(int id, int version = 1) =>
+        _client.PostAsJsonAsync($"{AdminUrl}/{id}/restore", new { version });
+
+    private async Task<int> LoadedVersion(int id)
+    {
+        var page = await _client.GetFromJsonAsync<JsonElement>(AdminUrl);
+        return page.GetProperty("items").EnumerateArray().Single(item => item.GetProperty("id").GetInt32() == id)
+            .GetProperty("version").GetInt32();
+    }
+
     private async Task<(int Id, SentModerationRequest Request)> CommentScoredIntoReview()
     {
         using var create = new HttpRequestMessage(HttpMethod.Post, CommentsUrl);
@@ -324,11 +460,20 @@ public class ReviewQueueTests : IDisposable
         return (id, request);
     }
 
-    private Task<HttpResponseMessage> Reject(params int[] ids) =>
-        _client.PostAsJsonAsync($"{AdminUrl}/reject", new { ids, reasonCode = "harassment" });
+    private Task<HttpResponseMessage> Reject(params int[] ids) => Reject(AtFirstVersion(ids));
 
-    private Task<HttpResponseMessage> Approve(params int[] ids) =>
-        _client.PostAsJsonAsync($"{AdminUrl}/approve", new { ids });
+    private Task<HttpResponseMessage> Reject(params (int Id, int Version)[] items) =>
+        _client.PostAsJsonAsync($"{AdminUrl}/reject", new { items = Items(items), reasonCode = "harassment" });
+
+    private Task<HttpResponseMessage> Approve(params int[] ids) => Approve(AtFirstVersion(ids));
+
+    private Task<HttpResponseMessage> Approve(params (int Id, int Version)[] items) =>
+        _client.PostAsJsonAsync($"{AdminUrl}/approve", new { items = Items(items) });
+
+    private static (int Id, int Version)[] AtFirstVersion(int[] ids) => ids.Select(id => (id, 1)).ToArray();
+
+    private static object[] Items((int Id, int Version)[] items) =>
+        items.Select(item => (object)new { id = item.Id, version = item.Version }).ToArray();
 
     private async Task<int[]> VisibleToOthers(string url)
     {
@@ -343,13 +488,15 @@ public class ReviewQueueTests : IDisposable
         return comments!.Select(comment => comment.GetProperty("id").GetInt32()).ToArray();
     }
 
-    private static async Task AssertResult(HttpResponseMessage response, int[] changed, int[] skipped, int[] notFound)
+    private static async Task AssertResult(HttpResponseMessage response, int[] changed, int[] skipped, int[] notFound,
+        int[]? stale = null)
     {
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var result = await response.Content.ReadFromJsonAsync<JsonElement>();
         Ids("changed").Should().Equal(changed);
         Ids("skipped").Should().Equal(skipped);
         Ids("notFound").Should().Equal(notFound);
+        Ids("stale").Should().Equal(stale ?? []);
 
         IEnumerable<int> Ids(string key) => result.GetProperty(key).EnumerateArray().Select(id => id.GetInt32());
     }

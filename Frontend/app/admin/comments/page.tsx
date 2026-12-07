@@ -10,7 +10,13 @@ import { StarRating } from "@/components/StarRating";
 import { inputClass, labelClass } from "@/components/events/create/formStyles";
 import { ApiError, approveComments, getAdminComments, rejectComment, restoreComment } from "@/lib/api";
 import { formatShortDate, shortUserLabel } from "@/lib/format";
-import type { AdminComment, CommentModerationResult, CommentStatus, PagedResult } from "@/lib/types";
+import type {
+  AdminComment,
+  CommentModerationResult,
+  CommentStatus,
+  CommentVersion,
+  PagedResult,
+} from "@/lib/types";
 import { useResource } from "@/lib/useResource";
 
 const PATH = "/admin/comments";
@@ -41,7 +47,9 @@ const textLink =
   "rounded underline decoration-white/25 underline-offset-4 hover:decoration-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo";
 
 type Filter = (typeof FILTERS)[number];
-type Rejection = { kind: "single"; id: number } | { kind: "bulk"; ids: number[]; queryString: string };
+type Rejection =
+  | { kind: "single"; item: CommentVersion }
+  | { kind: "bulk"; items: CommentVersion[]; queryString: string };
 type Action = "Approve" | "Reject" | "Restore";
 type Running = { action: "Approve" | "Restore"; ids: number[] };
 
@@ -50,6 +58,16 @@ const resultMessages: Record<Action, { changed: string; skipped: string }> = {
   Reject: { changed: "Comment rejected.", skipped: "This comment can no longer be rejected." },
   Restore: { changed: "Comment restored.", skipped: "This comment is already published." },
 };
+
+function versionOf({ id, version }: AdminComment): CommentVersion {
+  return { id, version };
+}
+
+function staleMessage(count: number): string {
+  return count === 1
+    ? "1 comment was edited since you loaded this page; review it again."
+    : `${count} comments were edited since you loaded this page; review them again.`;
+}
 
 function canReject({ status }: AdminComment): boolean {
   return status === "Published" || status === "InReview";
@@ -112,7 +130,7 @@ function Comments() {
     return { queryString, page, version };
   }, [queryString]);
   const staleResults = comments.status === "ready" && comments.data.queryString !== queryString;
-  const bulkCount = rejection?.kind === "bulk" ? rejection.ids.length : 0;
+  const bulkCount = rejection?.kind === "bulk" ? rejection.items.length : 0;
 
   /** The current view narrowed by one more filter, starting from its first page. */
   function filterHref(key: Filter, value: string): string {
@@ -135,6 +153,8 @@ function Comments() {
   function showResult(result: CommentModerationResult, action: Action) {
     if (result.changed.length) {
       setFeedback({ text: resultMessages[action].changed });
+    } else if (result.stale.length) {
+      setFeedback({ text: staleMessage(result.stale.length) });
     } else if (result.skipped.length) {
       setFeedback({ text: resultMessages[action].skipped });
     } else {
@@ -143,8 +163,9 @@ function Comments() {
     reload();
   }
 
-  function showCounts({ changed, skipped, notFound }: CommentModerationResult) {
-    setFeedback({ text: `Changed ${changed.length}, skipped ${skipped.length}, not found ${notFound.length}.` });
+  function showCounts({ changed, skipped, notFound, stale }: CommentModerationResult) {
+    const counts = `Changed ${changed.length}, skipped ${skipped.length}, not found ${notFound.length}.`;
+    setFeedback({ text: stale.length ? `${counts} ${staleMessage(stale.length)}` : counts });
     reload();
   }
 
@@ -159,9 +180,9 @@ function Comments() {
   async function reject(selection: Rejection, choice: string, note: string) {
     try {
       if (selection.kind === "single") {
-        showResult(await rejectComment([selection.id], choice, note), "Reject");
+        showResult(await rejectComment([selection.item], choice, note), "Reject");
       } else {
-        showCounts(await rejectComment(selection.ids, choice, note));
+        showCounts(await rejectComment(selection.items, choice, note));
       }
     } catch (error) {
       throw new Error(errorMessage(error, "Reject", selection.kind === "bulk"));
@@ -232,31 +253,31 @@ function Comments() {
           filterHref={filterHref}
           pageHref={pageHref}
           running={running}
-          onReject={(id) => {
+          onReject={(item) => {
             setFeedback(undefined);
-            setRejection({ kind: "single", id });
+            setRejection({ kind: "single", item });
           }}
-          onRejectSelected={(ids) => {
+          onRejectSelected={(items) => {
             setFeedback(undefined);
-            setRejection({ kind: "bulk", ids, queryString });
+            setRejection({ kind: "bulk", items, queryString });
           }}
-          onApprove={(id) => run(
-            { action: "Approve", ids: [id] },
+          onApprove={(item) => run(
+            { action: "Approve", ids: [item.id] },
             "Approve this comment? It will be visible to everyone.",
             false,
-            () => approveComments([id]),
+            () => approveComments([item]),
           )}
-          onApproveSelected={(ids) => run(
-            { action: "Approve", ids },
-            `Approve ${ids.length} ${ids.length === 1 ? "comment? It" : "comments? They"} will be visible to everyone.`,
+          onApproveSelected={(items) => run(
+            { action: "Approve", ids: items.map((item) => item.id) },
+            `Approve ${items.length} ${items.length === 1 ? "comment? It" : "comments? They"} will be visible to everyone.`,
             true,
-            () => approveComments(ids),
+            () => approveComments(items),
           )}
-          onRestore={(id) => run(
-            { action: "Restore", ids: [id] },
+          onRestore={(item) => run(
+            { action: "Restore", ids: [item.id] },
             "Restore this comment? It will be visible to everyone again.",
             false,
-            () => restoreComment(id),
+            () => restoreComment(item),
           )}
         />
       )}
@@ -301,11 +322,11 @@ function Results({
   filterHref: (key: Filter, value: string) => string;
   pageHref: (target: number) => string;
   running: Running | null;
-  onReject: (id: number) => void;
-  onRejectSelected: (ids: number[]) => void;
-  onApprove: (id: number) => void;
-  onApproveSelected: (ids: number[]) => void;
-  onRestore: (id: number) => void;
+  onReject: (item: CommentVersion) => void;
+  onRejectSelected: (items: CommentVersion[]) => void;
+  onApprove: (item: CommentVersion) => void;
+  onApproveSelected: (items: CommentVersion[]) => void;
+  onRestore: (item: CommentVersion) => void;
 }) {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
 
@@ -320,9 +341,8 @@ function Results({
   const totalPages = Math.ceil(totalCount / pageSize);
   const selectableIds = items.filter(canReject).map((comment) => comment.id);
   const allSelected = selectableIds.length > 0 && selectedIds.length === selectableIds.length;
-  const approvableIds = items
-    .filter((comment) => comment.status === "InReview" && selectedIds.includes(comment.id))
-    .map((comment) => comment.id);
+  const selected = items.filter((comment) => selectedIds.includes(comment.id));
+  const approvable = selected.filter((comment) => comment.status === "InReview").map(versionOf);
 
   return (
     <>
@@ -352,8 +372,8 @@ function Results({
             <div className="flex flex-wrap gap-3">
               <button
                 type="button"
-                disabled={approvableIds.length === 0 || running !== null}
-                onClick={() => onApproveSelected(approvableIds)}
+                disabled={approvable.length === 0 || running !== null}
+                onClick={() => onApproveSelected(approvable)}
                 className={`${secondaryButton} disabled:pointer-events-none disabled:opacity-50`}
               >
                 Approve selected
@@ -361,7 +381,7 @@ function Results({
               <button
                 type="button"
                 disabled={selectedIds.length === 0 || running !== null}
-                onClick={() => onRejectSelected(selectedIds)}
+                onClick={() => onRejectSelected(selected.map(versionOf))}
                 className={`${secondaryButton} text-error disabled:pointer-events-none disabled:opacity-50`}
               >
                 Reject selected
@@ -504,9 +524,9 @@ function CommentRow({
   running: Running | null;
   selected: boolean;
   onSelectionChange: (checked: boolean) => void;
-  onReject: (id: number) => void;
-  onApprove: (id: number) => void;
-  onRestore: (id: number) => void;
+  onReject: (item: CommentVersion) => void;
+  onApprove: (item: CommentVersion) => void;
+  onRestore: (item: CommentVersion) => void;
 }) {
   const author =
     `${comment.authorFirstName} ${comment.authorLastName}`.trim() || shortUserLabel(comment.authorId);
@@ -571,7 +591,7 @@ function CommentRow({
         {comment.status === "InReview" && (
           <button
             type="button"
-            onClick={() => onApprove(comment.id)}
+            onClick={() => onApprove(versionOf(comment))}
             disabled={running !== null}
             className={`${secondaryButton} disabled:opacity-50`}
           >
@@ -581,7 +601,7 @@ function CommentRow({
         {canReject(comment) && (
           <button
             type="button"
-            onClick={() => onReject(comment.id)}
+            onClick={() => onReject(versionOf(comment))}
             disabled={running !== null}
             className={`${secondaryButton} text-error disabled:opacity-50`}
           >
@@ -591,7 +611,7 @@ function CommentRow({
         {comment.status === "Rejected" && (
           <button
             type="button"
-            onClick={() => onRestore(comment.id)}
+            onClick={() => onRestore(versionOf(comment))}
             disabled={running !== null}
             className={`${secondaryButton} disabled:opacity-50`}
           >

@@ -7,6 +7,6 @@ public class ApproveCommentsValidation : AbstractValidator<ApproveCommentsReques
 {
     public ApproveCommentsValidation()
     {
-        RuleFor(request => request.Ids).OneToOneHundredIds();
+        RuleFor(request => request.Items).OneToOneHundredComments();
     }
 }

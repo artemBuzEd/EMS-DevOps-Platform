@@ -7,7 +7,7 @@ public class RejectCommentsValidation : AbstractValidator<RejectCommentsRequest>
 {
     public RejectCommentsValidation()
     {
-        RuleFor(request => request.Ids).OneToOneHundredIds();
+        RuleFor(request => request.Items).OneToOneHundredComments();
         RuleFor(request => request.ReasonCode)
             .Must(code => RejectReasonCodes.All.Contains(code))
             .WithMessage("Select a valid reason.");

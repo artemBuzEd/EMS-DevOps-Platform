@@ -196,7 +196,11 @@ export interface CommentModerationResult {
   changed: number[];
   skipped: number[];
   notFound: number[];
+  stale: number[];
 }
+
+// the text an admin decided on
+export type CommentVersion = Pick<AdminComment, "id" | "version">;
 
 // GET /api/users/admin/users -> PagedResult<AdminUser>
 export interface AdminUser {
@@ -236,6 +240,7 @@ export interface AdminComment {
   rating: number;
   addedAt: string; // ISO 8601, date only
   status: CommentStatus;
+  version: number;
   reasonCode: string | null;
   // all four are null until the model has scored the comment
   modelLabel: string | null;

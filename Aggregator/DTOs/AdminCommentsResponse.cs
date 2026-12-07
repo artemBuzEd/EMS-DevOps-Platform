@@ -21,6 +21,7 @@ public sealed record AdminCommentRow(
     int Rating,
     DateTime AddedAt,
     string Status,
+    int Version,
     string? ReasonCode,
     string? ModelLabel,
     double? ToxicityScore,
