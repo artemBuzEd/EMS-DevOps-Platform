@@ -244,22 +244,19 @@ export function DiscussionCard({
     const askedAbout = new Set(
       latestItems.current.filter((c) => c.status === "AwaitingReview").map((c) => c.id),
     );
-    try {
-      const mine = await getMyComments(eventId, signal);
-      if (signal.aborted) return;
-      setItems((prev) => mergeMine(prev, mine, askedAbout, asCommentUser(user)));
-      setConfirmedAt(requestedAt);
-    } catch {
-      // the public list stays as it is
-    }
+    const mine = await getMyComments(eventId, signal);
+    if (signal.aborted) return;
+    setItems((prev) => mergeMine(prev, mine, askedAbout, asCommentUser(user)));
+    setConfirmedAt(requestedAt);
   }
 
   useEffect(() => {
     if (!authenticated) return;
     const controller = new AbortController();
-    loadMine(controller.signal);
+    // the public list stays as it is when this fails
+    loadMine(controller.signal).catch(() => {});
     return () => controller.abort();
-    // loadMine only depends on these
+    // loadMine is recreated on every render so it is left out
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authenticated, eventId]);
 

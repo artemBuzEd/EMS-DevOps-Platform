@@ -32,12 +32,9 @@ export default function DashboardPage() {
       .filter((c) => c.status === "AwaitingReview")
       .map((c) => c.awaitingSince),
     loaded?.confirmedAt ?? 0,
-    (signal) => {
-      loadDashboard(signal)
-        .then((next) => {
-          if (!signal.aborted) setRechecked(next);
-        })
-        .catch(() => {});
+    async (signal) => {
+      const next = await loadDashboard(signal);
+      if (!signal.aborted) setRechecked(next);
     },
   );
 
