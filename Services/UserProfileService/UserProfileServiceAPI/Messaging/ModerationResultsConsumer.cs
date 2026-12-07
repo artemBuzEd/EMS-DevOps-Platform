@@ -10,9 +10,12 @@ public class ModerationResultsConsumer(
 {
     private const ushort PrefetchCount = 16;
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan RequeueDelay = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan FirstRequeueDelay = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan MaxRequeueDelay = TimeSpan.FromSeconds(60);
     // automatic recovery gets this many checks to bring a channel back before it is replaced
     private const int ChecksBeforeResubscribing = 3;
+
+    private TimeSpan _requeueDelay = FirstRequeueDelay;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -86,14 +89,16 @@ public class ModerationResultsConsumer(
             switch (disposition)
             {
                 case ResultDisposition.Ack:
+                    _requeueDelay = FirstRequeueDelay;
                     channel.BasicAck(delivery.DeliveryTag, multiple: false);
                     break;
                 case ResultDisposition.Reject:
                     channel.BasicReject(delivery.DeliveryTag, requeue: false);
                     break;
                 default:
-                    // a pause so an unavailable database is not hammered
-                    await Task.Delay(RequeueDelay, stoppingToken);
+                    // rabbitmq drops a result after twenty requeues so the growing pause rides out an outage
+                    await Task.Delay(_requeueDelay, stoppingToken);
+                    _requeueDelay = TimeSpan.FromTicks(Math.Min(_requeueDelay.Ticks * 2, MaxRequeueDelay.Ticks));
                     channel.BasicNack(delivery.DeliveryTag, multiple: false, requeue: true);
                     break;
             }
