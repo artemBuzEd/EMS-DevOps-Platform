@@ -86,6 +86,7 @@ public class AdminCommentsController(
 
         return new AdminCommentRow(comment.Id, comment.AuthorId, comment.AuthorFirstName, comment.AuthorLastName,
             comment.EventId, comment.Text, comment.Rating, comment.AddedAt, comment.Status, comment.ReasonCode,
+            comment.ModelLabel, comment.ToxicityScore, comment.HateProbability, comment.ModelVersion,
             title, state);
     }
 
@@ -105,5 +106,9 @@ public class AdminCommentsController(
         [property: JsonRequired] int Rating,
         [property: JsonRequired] DateTime AddedAt,
         [property: JsonRequired] string Status,
-        string? ReasonCode);
+        string? ReasonCode,
+        string? ModelLabel,
+        double? ToxicityScore,
+        double? HateProbability,
+        string? ModelVersion);
 }

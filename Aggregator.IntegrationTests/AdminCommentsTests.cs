@@ -104,6 +104,45 @@ public class AdminCommentsTests
     }
 
     [Fact]
+    public async Task SortAndTheModelsVerdictPassThrough()
+    {
+        const string query = "?status=InReview&sort=oldest";
+        using var factory = new CustomWebApplicationFactory
+        {
+            SendDownstreamAsync = (request, _) =>
+            {
+                Assert.Equal("/api/users/admin/comments" + query, request.RequestUri!.PathAndQuery);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent($$"""
+                        {"totalCount":2,"page":1,"pageSize":20,"items":[
+                          {"id":1,"authorId":"a","authorFirstName":"Olena","authorLastName":"Koval",
+                           "eventId":"{{LiveEventId}}","text":"Rude","rating":1,"addedAt":"2026-03-02T00:00:00",
+                           "status":"InReview","reasonCode":null,"modelLabel":"offensive","toxicityScore":0.9,
+                           "hateProbability":0.05,"modelVersion":"toxicity-v1"},
+                          {"id":2,"authorId":"b","authorFirstName":"Ivan","authorLastName":"Bondar",
+                           "eventId":"{{LiveEventId}}","text":"Fine","rating":5,"addedAt":"2026-03-02T00:00:00",
+                           "status":"Published","reasonCode":null,"modelLabel":null,"toxicityScore":null,
+                           "hateProbability":null,"modelVersion":null}]}
+                        """, Encoding.UTF8, "application/json")
+                });
+            }
+        };
+        SetupTitles(factory, _ => Task.FromResult(Titles((LiveEventId, "Jazz Night"))));
+        using var client = AdminClient(factory);
+
+        var page = await client.GetFromJsonAsync<JsonElement>(CommentsPath + query);
+
+        var items = page.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal("offensive", items[0].GetProperty("modelLabel").GetString());
+        Assert.Equal(0.9, items[0].GetProperty("toxicityScore").GetDouble());
+        Assert.Equal(0.05, items[0].GetProperty("hateProbability").GetDouble());
+        Assert.Equal("toxicity-v1", items[0].GetProperty("modelVersion").GetString());
+        foreach (var field in new[] { "modelLabel", "toxicityScore", "hateProbability", "modelVersion" })
+            Assert.Equal(JsonValueKind.Null, items[1].GetProperty(field).ValueKind);
+    }
+
+    [Fact]
     public async Task EventCatalogDownStillListsCommentsAndMarksNoneDeleted()
     {
         using var factory = new CustomWebApplicationFactory

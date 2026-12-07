@@ -22,6 +22,10 @@ public sealed record AdminCommentRow(
     DateTime AddedAt,
     string Status,
     string? ReasonCode,
+    string? ModelLabel,
+    double? ToxicityScore,
+    double? HateProbability,
+    string? ModelVersion,
     string? EventTitle,
     EventState EventState);
 
