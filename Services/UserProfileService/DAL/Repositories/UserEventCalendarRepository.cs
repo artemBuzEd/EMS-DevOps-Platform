@@ -55,6 +55,13 @@ public class UserEventCalendarRepository : GenericRepository<UserEventCalendar>,
             .ToList();
     }
 
+    // stored event ids keep the casing the client sent
+    public Task<int> DeleteByEventIdAsync(string eventId, CancellationToken cancellationToken)
+    {
+        var id = eventId.ToLowerInvariant();
+        return _table.Where(u => u.event_id.ToLower() == id).ExecuteDeleteAsync(cancellationToken);
+    }
+
     public bool CheckForExistingCalendar(string userId, string eventId)
     {
         if ( _context.UserEventCalendars.Any(u => u.user_id == userId && u.event_id == eventId))

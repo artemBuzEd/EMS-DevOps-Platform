@@ -6,8 +6,13 @@ namespace UserProfileService.IntegrationTests.Infrastructure;
 public sealed class FailingProfileWrites : DbCommandInterceptor
 {
     private int _armed;
+    private string _statement = "";
 
-    public void FailNext() => Interlocked.Exchange(ref _armed, 1);
+    public void FailNext(string statement = "UPDATE \"UserProfile\"")
+    {
+        _statement = statement;
+        Interlocked.Exchange(ref _armed, 1);
+    }
 
     public override InterceptionResult<int> NonQueryExecuting(
         DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
@@ -26,7 +31,7 @@ public sealed class FailingProfileWrites : DbCommandInterceptor
 
     private void ThrowIfArmed(DbCommand command)
     {
-        if (command.CommandText.Contains("UPDATE \"UserProfile\"")
+        if (command.CommandText.Contains(_statement)
             && Interlocked.CompareExchange(ref _armed, 0, 1) == 1)
         {
             throw new InvalidOperationException("simulated database failure");

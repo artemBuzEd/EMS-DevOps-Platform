@@ -25,6 +25,19 @@ public class UserCommentRepository : GenericRepository<UserComment>, IUserCommen
             .ToListAsync();
     }
 
+    // stored event ids keep the casing the client sent
+    private IQueryable<UserComment> OfEvent(string eventId)
+    {
+        var id = eventId.ToLowerInvariant();
+        return _table.Where(c => c.event_id.ToLower() == id);
+    }
+
+    public Task<List<string>> GetAuthorIdsByEventIdAsync(string eventId, CancellationToken cancellationToken) =>
+        OfEvent(eventId).Select(c => c.user_id).Distinct().ToListAsync(cancellationToken);
+
+    public Task<int> DeleteByEventIdAsync(string eventId, CancellationToken cancellationToken) =>
+        OfEvent(eventId).ExecuteDeleteAsync(cancellationToken);
+
     public async Task<IEnumerable<UserComment>> GetAllByUserId(string id)
     {
         return await Published.AsNoTracking().Where(u => u.user_id == id).ToListAsync();

@@ -15,4 +15,5 @@ public interface IUserEventCalendarRepository : IGenericRepository<UserEventCale
     IEnumerable<UserEventCalendar> GetAllRegisteredEventCalendars(Specification<UserEventCalendar> specification);
 
     bool CheckForExistingCalendar(string userId, string eventId);
+    Task<int> DeleteByEventIdAsync(string eventId, CancellationToken cancellationToken);
 }

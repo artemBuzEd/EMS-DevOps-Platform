@@ -8,6 +8,8 @@ namespace DAL.Repositories.Contracts;
 public interface IUserCommentRepository : IGenericRepository<UserComment>
 {
     Task<IEnumerable<UserComment>> GetAllByEventId(string id);
+    Task<List<string>> GetAuthorIdsByEventIdAsync(string eventId, CancellationToken cancellationToken);
+    Task<int> DeleteByEventIdAsync(string eventId, CancellationToken cancellationToken);
     Task<IEnumerable<UserComment>> GetAllByUserId(string id);
     Task<int[]> GetPublishedIdsByUserId(string id);
     Task<IEnumerable<UserComment>> GetPublishedByUserAndEvent(string userId, string eventId);

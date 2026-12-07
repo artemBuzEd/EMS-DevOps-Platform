@@ -53,6 +53,19 @@ docker-compose ps mongo   # healthy once the set has a primary
 ```
 Under Aspire, stop the AppHost and start it again.
 
+## 📨 Deleted events
+
+Deleting an event also removes its comments and calendar entries. EventCatalog stores an `EventDeleted` message in its `outbox` collection in the same transaction as the delete, then publishes it. UserProfileService consumes it. Training samples and moderation results stay.
+
+| exchange | routing key | queue | queue arguments |
+|---|---|---|---|
+| `events` (topic, durable) | `event.deleted` | `userprofile.event-deleted` | `x-queue-type: quorum`, `x-delivery-limit: -1` |
+
+Both services declare all of it from `Common/Messaging/EventsTopology.cs`. There is no delivery limit, so a message waits out a database outage instead of being dropped.
+```json
+{"schema": 1, "message_id": "11111111-1111-1111-1111-111111111111", "event_id": "6500000000000000000000ab", "deleted_at": "2026-12-07T12:00:00Z", "correlation_id": "33333333-3333-3333-3333-333333333333"}
+```
+
 ## 🗄️ UserProfileService database
 
 The schema comes from EF Core migrations only (`Services/UserProfileService/DAL/Migrations`). On startup the service applies them, and if that fails it exits with the error. It never builds the schema from the model.

@@ -101,6 +101,8 @@ builder.Services.AddScoped<IAdminCommentService, AdminCommentService>();
 builder.Services.AddScoped<IAdminUserService, AdminUserService>();
 //Moderation
 builder.AddCommentModeration();
+//Events
+builder.AddEventCleanup();
 //Validation
 builder.Services.AddFluentValidationAutoValidation();
 builder.Services.AddFluentValidationClientsideAdapters();
