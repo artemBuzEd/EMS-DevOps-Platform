@@ -351,6 +351,10 @@ export function rejectComment(ids: number[], reasonCode: string, note: string) {
   return moderateComment("reject", { ids, reasonCode, note: note || null });
 }
 
+export function approveComments(ids: number[]) {
+  return moderateComment("approve", { ids });
+}
+
 export function restoreComment(id: number) {
   return moderateComment(`${id}/restore`);
 }

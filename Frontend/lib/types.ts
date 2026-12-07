@@ -237,6 +237,11 @@ export interface AdminComment {
   addedAt: string; // ISO 8601, date only
   status: CommentStatus;
   reasonCode: string | null;
+  // all four are null until the model has scored the comment
+  modelLabel: string | null;
+  toxicityScore: number | null;
+  hateProbability: number | null;
+  modelVersion: string | null;
   eventTitle: string | null;
   // "Unknown" means the event couldn't be checked, which isn't the same as deleted.
   eventState: "Found" | "Deleted" | "Unknown";
