@@ -1,21 +1,44 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { UserHeader } from "@/components/UserHeader";
 import { CalendarCard } from "@/components/CalendarCard";
 import { ActivityRow } from "@/components/ActivityRow";
 import { CenterMessage } from "@/components/AppShell";
 import { ApiError, getUserDashboard } from "@/lib/api";
+import { useAwaitingRecheck } from "@/lib/useAwaitingReview";
 import { useResource } from "@/lib/useResource";
 import type { UserDashboardResponse } from "@/lib/types";
+
+async function loadDashboard(signal: AbortSignal) {
+  const confirmedAt = Date.now();
+  return { dashboard: await getUserDashboard(signal), confirmedAt };
+}
+
+type Loaded = { dashboard: UserDashboardResponse; confirmedAt: number };
 
 export default function DashboardPage() {
   // RequireAuth (authed layout) guarantees a signed-in user before this mounts,
   // and the dashboard is always the caller's own — the aggregator reads the user
   // from the token, so no id is needed.
-  const res = useResource<UserDashboardResponse>(
-    (signal) => getUserDashboard(signal),
-    [],
+  const res = useResource<Loaded>(loadDashboard, []);
+  // a recheck replaces the data in place so the page does not flash its skeleton
+  const [rechecked, setRechecked] = useState<Loaded | null>(null);
+  const loaded = rechecked ?? (res.status === "ready" ? res.data : null);
+
+  useAwaitingRecheck(
+    (loaded?.dashboard.myComments ?? [])
+      .filter((c) => c.status === "AwaitingReview")
+      .map((c) => c.awaitingSince),
+    loaded?.confirmedAt ?? 0,
+    (signal) => {
+      loadDashboard(signal)
+        .then((next) => {
+          if (!signal.aborted) setRechecked(next);
+        })
+        .catch(() => {});
+    },
   );
 
   if (res.status === "loading") {
@@ -36,11 +59,15 @@ export default function DashboardPage() {
     );
   }
 
-  const { user, myCalendars, myComments } = res.data;
+  const { dashboard, confirmedAt } = loaded!;
+  const { user, myCalendars, myComments } = dashboard;
   const calendars = myCalendars ?? [];
   // Recent Activity is newest-first.
   const comments = [...(myComments ?? [])].sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    // createdAt holds only a date so the id orders comments from the same day
+    (a, b) =>
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() ||
+      b.commentId - a.commentId,
   );
 
   return (
@@ -90,7 +117,7 @@ export default function DashboardPage() {
         ) : (
           <div className="mt-6 space-y-4">
             {comments.map((c) => (
-              <ActivityRow key={c.commentId} comment={c} />
+              <ActivityRow key={c.commentId} comment={c} confirmedAt={confirmedAt} />
             ))}
           </div>
         )}

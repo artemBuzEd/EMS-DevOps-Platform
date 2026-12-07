@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { AwaitingReviewLabel } from "./AwaitingReviewLabel";
 import { Card } from "./primitives";
 import { StarRating } from "./StarRating";
 import { StarIcon, SpinnerIcon } from "./icons";
@@ -12,9 +13,40 @@ import {
   shortUserLabel,
   timeAgo,
 } from "@/lib/format";
-import { ApiError, createComment } from "@/lib/api";
-import { useAuth } from "@/lib/auth/useAuth";
-import type { Comment } from "@/lib/types";
+import { ApiError, createComment, getMyComments } from "@/lib/api";
+import { useAuth, type AuthUser } from "@/lib/auth/useAuth";
+import { showsAwaitingLabel, useAwaitingRecheck } from "@/lib/useAwaitingReview";
+import type { Comment, CommentUser } from "@/lib/types";
+
+// comment responses carry no profile so the author comes from the signed in user
+function asCommentUser(user: AuthUser | null): CommentUser | null {
+  return user
+    ? { user_id: user.sub, first_name: user.firstName, last_name: user.lastName }
+    : null;
+}
+
+// askedAbout holds the ids that were already waiting when the request was sent
+function mergeMine(
+  items: Comment[],
+  mine: Comment[],
+  askedAbout: Set<number>,
+  author: CommentUser | null,
+): Comment[] {
+  const mineById = new Map(mine.map((c) => [c.id, c]));
+  const known = new Set(items.map((c) => c.id));
+  const added = mine
+    .filter((c) => !known.has(c.id))
+    .sort((a, b) => b.id - a.id)
+    .map((c) => ({ ...c, user: author }));
+  const kept = items
+    // a waiting comment that is gone from my list was rejected
+    .filter((c) => !askedAbout.has(c.id) || mineById.has(c.id))
+    .map((c) => {
+      const latest = mineById.get(c.id);
+      return latest ? { ...c, ...latest, user: c.user } : c;
+    });
+  return [...added, ...kept];
+}
 
 function Stars({ rating }: { rating: number }) {
   if (!rating) return null;
@@ -125,18 +157,7 @@ function Composer({
         comment,
         rating,
       });
-      // The POST response carries no profile; fill the author from the signed-in
-      // user so the optimistic comment shows your name (no extra request).
-      onPosted({
-        ...created,
-        user: user
-          ? {
-              user_id: user.sub,
-              first_name: user.firstName,
-              last_name: user.lastName,
-            }
-          : null,
-      });
+      onPosted({ ...created, user: asCommentUser(user) });
       setText("");
       setRating(0);
       setState({ kind: "idle" });
@@ -209,6 +230,44 @@ export function DiscussionCard({
 }) {
   // Seed once from the prop; new comments are prepended so they show instantly.
   const [items, setItems] = useState<Comment[]>(comments);
+  const [confirmedAt, setConfirmedAt] = useState(0);
+  const { authenticated, user } = useAuth();
+  const latestItems = useRef(items);
+  useEffect(() => {
+    latestItems.current = items;
+  }, [items]);
+
+  const waiting = items.filter((c) => c.status === "AwaitingReview");
+
+  async function loadMine(signal: AbortSignal) {
+    const requestedAt = Date.now();
+    const askedAbout = new Set(
+      latestItems.current.filter((c) => c.status === "AwaitingReview").map((c) => c.id),
+    );
+    try {
+      const mine = await getMyComments(eventId, signal);
+      if (signal.aborted) return;
+      setItems((prev) => mergeMine(prev, mine, askedAbout, asCommentUser(user)));
+      setConfirmedAt(requestedAt);
+    } catch {
+      // the public list stays as it is
+    }
+  }
+
+  useEffect(() => {
+    if (!authenticated) return;
+    const controller = new AbortController();
+    loadMine(controller.signal);
+    return () => controller.abort();
+    // loadMine only depends on these
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authenticated, eventId]);
+
+  useAwaitingRecheck(
+    waiting.map((c) => c.awaiting_since),
+    confirmedAt,
+    loadMine,
+  );
   // Derived from `items` (the same source the list renders), so the aggregate
   // updates the moment a rated comment is posted. Null → hide the summary.
   const summary = averageRating(items);
@@ -255,10 +314,12 @@ export function DiscussionCard({
                 {initial(display)}
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-2 text-sm">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
                   <span className="font-medium text-on-surface">{display}</span>
                   <span className="text-xs text-muted">{timeAgo(c.added_at)}</span>
                   <Stars rating={c.rating} />
+                  {c.status === "AwaitingReview" &&
+                    showsAwaitingLabel(c.awaiting_since, confirmedAt) && <AwaitingReviewLabel />}
                 </div>
                 <p className="mt-1 text-sm leading-relaxed text-on-surface-variant">
                   {c.comment}

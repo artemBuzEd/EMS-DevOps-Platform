@@ -37,6 +37,9 @@ export interface CommentUser {
   last_name: string;
 }
 
+// authors get AwaitingReview for their own comments that are not public yet
+export type CommentReviewStatus = "Published" | "AwaitingReview";
+
 export interface Comment {
   id: number;
   user_id: string;
@@ -46,6 +49,9 @@ export interface Comment {
   added_at: string; // ISO 8601
   is_changed: boolean;
   user: CommentUser | null;
+  // the public event details leave these out
+  status?: CommentReviewStatus | null;
+  awaiting_since?: string | null; // ISO 8601
 }
 
 // EventDetailsResponse (PascalCase top-level keys)
@@ -165,6 +171,8 @@ export interface UserComment {
   rating: number | null;
   createdAt: string; // ISO 8601
   isChanged: boolean;
+  status?: CommentReviewStatus | null;
+  awaitingSince?: string | null; // ISO 8601
 }
 
 export interface UserDashboardResponse {
@@ -182,7 +190,7 @@ export interface AdminOverview {
   commentsLast7Days: number | null;
 }
 
-export type CommentStatus = "Published" | "Rejected";
+export type CommentStatus = "Published" | "Rejected" | "Pending" | "InReview";
 
 export interface CommentModerationResult {
   changed: number[];

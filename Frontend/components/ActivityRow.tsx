@@ -1,9 +1,17 @@
 import type { UserComment } from "@/lib/types";
 import { relativeTime } from "@/lib/format";
+import { showsAwaitingLabel } from "@/lib/useAwaitingReview";
+import { AwaitingReviewLabel } from "./AwaitingReviewLabel";
 import { StarRating } from "./StarRating";
 
 // Level-1 surface: flat 1px border, no glow, no shadow (DESIGN.md elevation).
-export function ActivityRow({ comment }: { comment: UserComment }) {
+export function ActivityRow({
+  comment,
+  confirmedAt,
+}: {
+  comment: UserComment;
+  confirmedAt: number;
+}) {
   const hasTitle = Boolean(comment.eventTitle);
 
   return (
@@ -32,6 +40,8 @@ export function ActivityRow({ comment }: { comment: UserComment }) {
             <span>Edited</span>
           </>
         )}
+        {comment.status === "AwaitingReview" &&
+          showsAwaitingLabel(comment.awaitingSince, confirmedAt) && <AwaitingReviewLabel />}
       </div>
     </article>
   );

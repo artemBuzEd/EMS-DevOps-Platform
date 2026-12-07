@@ -593,6 +593,24 @@ export async function createComment(
   return (await res.json()) as Comment;
 }
 
+// the caller's own comments for one event including those awaiting review
+export async function getMyComments(
+  eventId: string,
+  signal?: AbortSignal,
+): Promise<Comment[]> {
+  const path = `/api/users/UserComment/mine?eventId=${encodeURIComponent(eventId)}`;
+  // the event page is public so a stale session must not force a sign in
+  const res = await authedFetch(
+    `${BASE_URL}${path}`,
+    { signal, headers: { Accept: "application/json" } },
+    { redirectOnUnauthorized: false },
+  );
+  if (!res.ok) {
+    throw new ApiError(res.status, `GET ${path} failed (${res.status})`);
+  }
+  return (await res.json()) as Comment[];
+}
+
 // Avatars are served as relative paths (`/uploads/users/...`) from the gateway;
 // resolve them against the API base so <img> loads cross-origin in dev.
 export function mediaUrl(url: string | null | undefined): string | null {
