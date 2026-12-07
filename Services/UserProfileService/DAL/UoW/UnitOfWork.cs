@@ -12,16 +12,19 @@ public class UnitOfWork : IUnitOfWork
     public IUserProfileRepository UserProfileRepository { get; }
     public IUserCommentRepository UserCommentRepository { get; }
     public IUserEventCalendarRepository UserEventCalendarRepository { get; }
+    public ITrainingSampleRepository TrainingSampleRepository { get; }
 
     public UnitOfWork(UserProfileDbContext dbContext, 
         IUserProfileRepository userProfiles,
         IUserCommentRepository userComments,
-        IUserEventCalendarRepository userEventCalendars)
+        IUserEventCalendarRepository userEventCalendars,
+        ITrainingSampleRepository trainingSamples)
     {
         _context = dbContext;
         UserProfileRepository = userProfiles;
         UserCommentRepository = userComments;
         UserEventCalendarRepository = userEventCalendars;
+        TrainingSampleRepository = trainingSamples;
     }
 
     public async Task BeginTransactionAsync(CancellationToken cancellationToken = default)

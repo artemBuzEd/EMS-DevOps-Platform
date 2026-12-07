@@ -41,6 +41,9 @@ public class AdminCommentService(
     {
         var requestedIds = ids.Distinct().Order().ToArray();
         var changed = new HashSet<int>();
+        var (sampleDecision, action) = to == CommentStatus.Rejected
+            ? (TrainingSampleDecision.Rejected, "Reject")
+            : (TrainingSampleDecision.Published, "Restore");
         Dictionary<int, string> authors;
         var repository = unitOfWork.UserCommentRepository;
 
@@ -57,6 +60,15 @@ public class AdminCommentService(
 
             var comments = await repository.FindByCondition(c => requestedIds.Contains(c.id));
             authors = comments.ToDictionary(c => c.id, c => c.user_id);
+
+            // Record the sample time after the comment rows are locked
+            var recordedAt = DateTime.UtcNow;
+            foreach (var comment in comments.Where(c => changed.Contains(c.id)))
+            {
+                await unitOfWork.TrainingSampleRepository.UpsertAdminDecisionAsync(
+                    comment.id, comment.comment, sampleDecision, reasonCode, note, recordedAt, cancellationToken);
+            }
+
             await unitOfWork.CommitTransactionAsync(cancellationToken);
         }
         catch
@@ -75,7 +87,7 @@ public class AdminCommentService(
 
         logger.LogInformation(
             "Admin {AdminId} performed {Action} on comments {@CommentIds} with reason {ReasonCode} and note {Note}. Changed {@Changed}, skipped {@Skipped}, not found {@NotFound}",
-            actorId, to == CommentStatus.Rejected ? "Reject" : "Restore", requestedIds, reasonCode, note,
+            actorId, action, requestedIds, reasonCode, note,
             result.Changed, result.Skipped, result.NotFound);
 
         return result;

@@ -22,6 +22,56 @@ namespace DAL.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("DAL.Entities.TrainingSample", b =>
+                {
+                    b.Property<int>("comment_id")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("created_at")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("decision")
+                        .HasColumnType("integer");
+
+                    b.Property<double?>("hate_probability")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("label_source")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("model_label")
+                        .HasColumnType("text");
+
+                    b.Property<string>("model_version")
+                        .HasColumnType("text");
+
+                    b.Property<double?>("neither_probability")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("note")
+                        .HasColumnType("text");
+
+                    b.Property<double?>("offensive_probability")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("reason_code")
+                        .HasColumnType("text");
+
+                    b.Property<string>("text")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<double?>("toxicity_score")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTime>("updated_at")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("comment_id");
+
+                    b.ToTable("TrainingSample", (string)null);
+                });
+
             modelBuilder.Entity("DAL.Entities.UserComment", b =>
                 {
                     b.Property<int>("id")

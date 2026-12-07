@@ -187,6 +187,112 @@ public class AdminCommentsTests : IDisposable
     }
 
     [Fact]
+    public async Task RejectStoresTrainingSampleFromTheAdminDecision()
+    {
+        using var response = await _client.PostAsJsonAsync($"{CommentsPath}/reject",
+            new { ids = new[] { 1 }, reasonCode = "other", note = "  Repeated unrelated links  " });
+        await AssertResult(response, changed: [1], skipped: [], notFound: []);
+
+        var sample = Assert.Single(await GetTrainingSamplesAsync());
+        Assert.Equal(1, sample.comment_id);
+        Assert.Equal("Great show", sample.text);
+        Assert.Equal(TrainingSampleDecision.Rejected, sample.decision);
+        Assert.Equal("other", sample.reason_code);
+        Assert.Equal("Repeated unrelated links", sample.note);
+        Assert.Equal(LabelSource.Admin, sample.label_source);
+        Assert.Equal(sample.created_at, sample.updated_at);
+    }
+
+    [Fact]
+    public async Task RestoreUpdatesTheSameTrainingSampleAndClearsItsReasonAndNote()
+    {
+        using var reject = await _client.PostAsJsonAsync($"{CommentsPath}/reject",
+            new { ids = new[] { 1 }, reasonCode = "other", note = "Repeated links" });
+        await AssertResult(reject, changed: [1], skipped: [], notFound: []);
+        var rejected = Assert.Single(await GetTrainingSamplesAsync());
+
+        using var restore = await _client.PostAsync($"{CommentsPath}/1/restore", null);
+        await AssertResult(restore, changed: [1], skipped: [], notFound: []);
+
+        var restored = Assert.Single(await GetTrainingSamplesAsync());
+        Assert.Equal(rejected.comment_id, restored.comment_id);
+        Assert.Equal("Great show", restored.text);
+        Assert.Equal(TrainingSampleDecision.Published, restored.decision);
+        Assert.Null(restored.reason_code);
+        Assert.Null(restored.note);
+        Assert.Equal(LabelSource.Admin, restored.label_source);
+        Assert.Equal(rejected.created_at, restored.created_at);
+        Assert.True(restored.updated_at > rejected.updated_at);
+    }
+
+    [Fact]
+    public async Task BulkRejectStoresSamplesOnlyForChangedComments()
+    {
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<UserProfileDbContext>();
+            await db.UserComments.Where(c => c.id == 2)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.status, CommentStatus.Rejected));
+        }
+
+        using var reject = await _client.PostAsJsonAsync($"{CommentsPath}/reject",
+            new { ids = new[] { 1, 2, 3, 99 }, reasonCode = "hate" });
+        await AssertResult(reject, changed: [1, 3], skipped: [2], notFound: [99]);
+
+        var samples = await GetTrainingSamplesAsync();
+        Assert.Equal(new[] { 1, 3 }, samples.Select(sample => sample.comment_id));
+        Assert.Equal(new[] { "Great show", "Average night" }, samples.Select(sample => sample.text));
+        Assert.All(samples, sample => Assert.Equal("hate", sample.reason_code));
+    }
+
+    [Fact]
+    public async Task AuthorDeletingACommentKeepsItsTrainingSample()
+    {
+        using var reject = await _client.PostAsJsonAsync($"{CommentsPath}/reject",
+            new { ids = new[] { 1 }, reasonCode = "spam" });
+        await AssertResult(reject, changed: [1], skipped: [], notFound: []);
+        Assert.Single(await GetTrainingSamplesAsync());
+
+        using var restore = await _client.PostAsync($"{CommentsPath}/1/restore", null);
+        await AssertResult(restore, changed: [1], skipped: [], notFound: []);
+        var restored = Assert.Single(await GetTrainingSamplesAsync());
+
+        using var request = new HttpRequestMessage(HttpMethod.Delete, "/api/users/UserComment/1");
+        request.Headers.Add("X-Test-Sub", "1");
+        request.Headers.Add("X-Test-Roles", "user");
+        using var delete = await _client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<UserProfileDbContext>();
+        Assert.False(await db.UserComments.AnyAsync(c => c.id == 1));
+        var kept = Assert.Single(await db.TrainingSamples.ToListAsync());
+        Assert.Equal(1, kept.comment_id);
+        Assert.Equal(restored.text, kept.text);
+        Assert.Equal(restored.decision, kept.decision);
+        Assert.Equal(restored.updated_at, kept.updated_at);
+    }
+
+    [Fact]
+    public async Task TrainingSampleTableHasNoAuthorDataOrForeignKeys()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<UserProfileDbContext>();
+        var columns = await db.Database.SqlQueryRaw<string>(
+            """SELECT name AS "Value" FROM pragma_table_info('TrainingSample')""").ToListAsync();
+        Assert.Equal(new[]
+        {
+            "comment_id", "created_at", "decision", "hate_probability", "label_source", "model_label",
+            "model_version", "neither_probability", "note", "offensive_probability", "reason_code", "text",
+            "toxicity_score", "updated_at"
+        }, columns.Order());
+
+        var foreignKeys = await db.Database.SqlQueryRaw<string>(
+            """SELECT "table" AS "Value" FROM pragma_foreign_key_list('TrainingSample')""").ToListAsync();
+        Assert.Empty(foreignKeys);
+    }
+
+    [Fact]
     public async Task RejectCountsDuplicateIdsOnce()
     {
         using var reject = await _client.PostAsJsonAsync($"{CommentsPath}/reject",
@@ -201,8 +307,26 @@ public class AdminCommentsTests : IDisposable
         await AssertResult(rejectAgain, changed: [], skipped: [1], notFound: []);
     }
 
-    [Fact]
-    public async Task RejectRollsBackAllChangesAndKeepsAuthorCachesWhenAnUpdateFails()
+    [Theory]
+    [InlineData("""
+        CREATE TRIGGER FailSecondCommentStatusUpdate
+        BEFORE UPDATE OF status ON "UserComment"
+        WHEN NEW.status <> OLD.status AND EXISTS (
+            SELECT 1 FROM "UserComment" WHERE status = NEW.status AND id <> OLD.id
+        )
+        BEGIN
+            SELECT RAISE(FAIL, 'Second comment status update failed');
+        END;
+        """, "Second comment status update failed")]
+    [InlineData("""
+        CREATE TRIGGER FailSecondTrainingSampleInsert
+        BEFORE INSERT ON "TrainingSample"
+        WHEN EXISTS (SELECT 1 FROM "TrainingSample")
+        BEGIN
+            SELECT RAISE(FAIL, 'Second training sample insert failed');
+        END;
+        """, "Second training sample insert failed")]
+    public async Task RejectRollsBackAllChangesAndKeepsAuthorCachesWhenAWriteFails(string trigger, string expectedError)
     {
         var cache = _factory.Services.GetRequiredService<IDistributedCache>();
         var authorCaches = new Dictionary<string, byte[]>();
@@ -219,16 +343,7 @@ public class AdminCommentsTests : IDisposable
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<UserProfileDbContext>();
-            await db.Database.ExecuteSqlRawAsync("""
-                CREATE TRIGGER FailSecondCommentStatusUpdate
-                BEFORE UPDATE OF status ON "UserComment"
-                WHEN NEW.status <> OLD.status AND EXISTS (
-                    SELECT 1 FROM "UserComment" WHERE status = NEW.status AND id <> OLD.id
-                )
-                BEGIN
-                    SELECT RAISE(FAIL, 'Second comment status update failed');
-                END;
-                """);
+            await db.Database.ExecuteSqlRawAsync(trigger);
         }
 
         using var reject = await _client.PostAsJsonAsync($"{CommentsPath}/reject",
@@ -236,7 +351,8 @@ public class AdminCommentsTests : IDisposable
 
         Assert.Equal(HttpStatusCode.InternalServerError, reject.StatusCode);
         var error = await reject.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Contains("Second comment status update failed", error.GetProperty("detail").GetString());
+        Assert.Contains(expectedError, error.GetProperty("detail").GetString());
+        Assert.Empty(await GetTrainingSamplesAsync());
 
         var published = await _client.GetFromJsonAsync<JsonElement>($"{CommentsPath}?status=Published");
         Assert.Equal(new[] { 2, 4, 1, 3 }, Ids(published));
@@ -292,6 +408,13 @@ public class AdminCommentsTests : IDisposable
             new { ids = new[] { 1 }, reasonCode = "spam" });
 
         Assert.Equal(expectedStatus, response.StatusCode);
+    }
+
+    private async Task<List<TrainingSample>> GetTrainingSamplesAsync()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<UserProfileDbContext>();
+        return await db.TrainingSamples.OrderBy(sample => sample.comment_id).ToListAsync();
     }
 
     private static async Task AssertResult(HttpResponseMessage response, int[] changed, int[] skipped, int[] notFound)
