@@ -46,12 +46,12 @@ public class AdminOverviewCountsTests
         Seed(factory);
         var recent = await CreateComment(client, "Recent");
         var overdue = await CreateComment(client, "Overdue");
-        var held = await CreateComment(client, "Held");
+        var inReview = await CreateComment(client, "In review");
         await Age(factory, recent, within);
         await Age(factory, overdue, beyond);
-        await Age(factory, held, beyond);
+        await Age(factory, inReview, beyond);
         await factory.DeliverResultAsync(ModerationPipeline.Scored(
-            await factory.RequestForAsync(held), 0.05, 0.85, 0.10, "offensive"));
+            await factory.RequestForAsync(inReview), 0.05, 0.85, 0.10, "offensive"));
 
         (await OverdueCount(client)).Should().Be(1);
     }

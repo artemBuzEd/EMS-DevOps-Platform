@@ -104,7 +104,6 @@ public class AdminCommentService(
             cancellationToken, versions, reasonCode, note);
     }
 
-    // changes each comment and follows up on the changed ones in one transaction
     private async Task<CommentModerationResult> RunAsync(
         string action, int[] requestedIds, string actorId,
         Func<int, Task<bool>> change, Func<IReadOnlyList<UserComment>, Task> followUp,

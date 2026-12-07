@@ -67,7 +67,7 @@ export default function AdminOverviewPage() {
                           {href && count > 0 ? (
                             <Link
                               href={href}
-                              aria-label={`${label}: ${count}. Show Pending comments`}
+                              aria-label={`${label}: ${count}. Show the list`}
                               className="rounded underline decoration-white/25 underline-offset-4 hover:decoration-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo"
                             >
                               {count.toLocaleString()}

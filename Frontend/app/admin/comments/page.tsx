@@ -87,7 +87,6 @@ function isPending({ status }: AdminComment): boolean {
   return status === "Pending";
 }
 
-// rows that at least one bulk action applies to
 function canSelect(comment: AdminComment): boolean {
   return canReject(comment) || isPending(comment);
 }

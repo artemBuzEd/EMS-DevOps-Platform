@@ -162,17 +162,17 @@ public class RecoveryActionsTests : IDisposable
     public async Task OnlyPendingCommentsAreRecovered(string action)
     {
         var pending = await PendingComment("Waiting");
-        var held = await StoredAs(CommentStatus.InReview);
+        var inReview = await StoredAs(CommentStatus.InReview);
         var published = await StoredAs(CommentStatus.Published);
         var rejected = await StoredAs(CommentStatus.Rejected);
-        var untouched = new[] { await StoredComment(held), await StoredComment(published), await StoredComment(rejected) };
+        var untouched = new[] { await StoredComment(inReview), await StoredComment(published), await StoredComment(rejected) };
         await _factory.SendPendingRequestsAsync();
         var sentBefore = _factory.Moderation.Sent.Count;
-        int[] ids = [pending, held, published, rejected, 999];
+        int[] ids = [pending, inReview, published, rejected, 999];
 
         using var response = await Recover(action, ids);
 
-        await AssertResult(response, changed: [pending], skipped: [held, published, rejected], notFound: [999]);
+        await AssertResult(response, changed: [pending], skipped: [inReview, published, rejected], notFound: [999]);
         foreach (var before in untouched)
             (await StoredComment(before.id)).Should().BeEquivalentTo(before, options => options.Excluding(c => c.user));
         await _factory.SendPendingRequestsAsync();
