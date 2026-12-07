@@ -17,6 +17,7 @@ var emsAdminClientSecret = builder.AddParameter("EmsAdminClientSecret", secret: 
 //DBs
 var mongo = builder.AddMongoDB("mongo")
     .WithDataVolume()
+    .WithSingleNodeReplicaSet()
     .AddDatabase("EventCatalogDb");
 
 var postgres = builder.AddPostgres("postgres", password: userPostgresPassword)
@@ -59,6 +60,9 @@ var keycloakAuthority = "http://localhost:8180/realms/ems";
 var eventCatalog = builder.AddProject<Projects.EventCatalogApi>("EventCatalogService")
     //.WithReplicas(3)
     .WithReference(mongo)
+    // without a direct connection the driver would try the address the member has inside its container
+    .WithEnvironment("ConnectionStrings__EventCatalogDb",
+        ReferenceExpression.Create($"{mongo.Resource.ConnectionStringExpression}&directConnection=true"))
     .WithReference(redis)
     .WithEnvironment("Keycloak__Authority", keycloakAuthority)
     .WithEnvironment("Keycloak__Audience", "ems-api")

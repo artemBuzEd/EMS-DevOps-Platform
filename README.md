@@ -38,6 +38,21 @@ The project uses environment variables for configuration. See `docker-compose.ym
 - **Security**: Containers run as non-root user (`USER app`).
 - **Resilience**: Service startup is orchestrated using Docker Healthchecks (Apps wait for DBs to be healthy).
 
+## 🍃 EventCatalog database (MongoDB replica set)
+
+Deleting an event writes the event removal and an outgoing message in one transaction, and MongoDB has transactions only on a replica set. Compose and Aspire therefore run MongoDB as a single node replica set `rs0`:
+
+- `mongo/start-replica-set.sh` writes a new key file (required because authentication is on) at every start, with mode `400` and owned by `mongodb`, then starts `mongod --replSet rs0`.
+- The set is initiated once, by the health check. Compose uses `mongo/replica-set-health.js`, Aspire uses `AppHost/MongoReplicaSet.cs`. Both report healthy only when there is a primary.
+- Clients connect with `directConnection=true`, because the member is registered under its name inside the container network (`mongo:27017` in Compose, `localhost:27017` under Aspire). Add it to your own tools too, for example `mongodb://<user>:<password>@localhost:24654/?authSource=admin&directConnection=true`.
+
+**One time step for an existing local volume.** Nothing has to be deleted or migrated, and the data stays. The container only has to be recreated so that it picks up the new startup:
+```bash
+docker-compose up -d --build
+docker-compose ps mongo   # healthy once the set has a primary
+```
+Under Aspire, stop the AppHost and start it again.
+
 ## 🗄️ UserProfileService database
 
 The schema comes from EF Core migrations only (`Services/UserProfileService/DAL/Migrations`). On startup the service applies them, and if that fails it exits with the error. It never builds the schema from the model.
