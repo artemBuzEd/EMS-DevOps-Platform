@@ -36,8 +36,22 @@ public class UserCommentController : ControllerBase
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> GetAllByUserId(string userId)
     {
-        var comments = await _userCommentService.GetAllByUserId(userId);
+        var viewerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var comments = await _userCommentService.GetAllByUserId(userId, viewerId);
         return Ok(comments);
+    }
+
+    [HttpGet("mine")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetMine([FromQuery] string eventId)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(userId))
+            return Unauthorized();
+
+        return Ok(await _userCommentService.GetOwnByEventId(userId, eventId));
     }
 
     [AllowAnonymous]
@@ -83,6 +97,7 @@ public class UserCommentController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> UpdateComment(int commentId, [FromBody] UserCommentUpdateRequestDTO dto,
         CancellationToken cancellationToken)
@@ -100,6 +115,7 @@ public class UserCommentController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> DeleteComment(int commentId, CancellationToken cancellationToken)
     {

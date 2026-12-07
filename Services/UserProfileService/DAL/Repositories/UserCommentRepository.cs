@@ -30,6 +30,26 @@ public class UserCommentRepository : GenericRepository<UserComment>, IUserCommen
     public Task<int[]> GetPublishedIdsByUserId(string id) =>
         Published.Where(c => c.user_id == id).Select(c => c.id).ToArrayAsync();
 
+    public async Task<IEnumerable<UserComment>> GetPublishedByUserAndEvent(string userId, string eventId)
+    {
+        return await Published.AsNoTracking().Where(c => c.user_id == userId && c.event_id == eventId).ToListAsync();
+    }
+
+    public Task<List<AwaitingComment>> GetAwaitingByUserId(string userId, string? eventId = null)
+    {
+        var query = _table.AsNoTracking().Where(c => c.user_id == userId
+            && (c.status == CommentStatus.Pending || c.status == CommentStatus.InReview));
+        if (eventId is not null)
+            query = query.Where(c => c.event_id == eventId);
+
+        // added_at holds only a date so the waiting time comes from the request
+        return query.Select(c => new AwaitingComment(c, _context.ModerationOutbox
+                .Where(request => request.moderation_attempt_id == c.current_moderation_attempt_id)
+                .Select(request => (DateTime?)request.created_at)
+                .FirstOrDefault()))
+            .ToListAsync();
+    }
+
     public Task<UserInfoAndComment?> GetUserInfoByCommentId(int commentId)
     {
         var comment = Published

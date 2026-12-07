@@ -5,8 +5,13 @@ using System.Text.Json;
 using DAL.Entities;
 using DAL.EntityConfig;
 using FluentAssertions;
+using Google.Protobuf;
+using Grpc.Core;
+using Grpc.Net.Client;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
+using UserProfileApi.Protos;
 using UserProfileService.IntegrationTests.Infrastructure;
 using static UserProfileService.IntegrationTests.Infrastructure.ModerationPipeline;
 
@@ -342,6 +347,137 @@ public class CommentModerationTests : IDisposable
         (await AdminStatus(id)).Should().Be("Published");
     }
 
+    [Theory]
+    [InlineData(0.0, 0.0)]
+    [InlineData(0.0, 1.0)]
+    public async Task AuthorSeesAnAwaitingCommentWithoutLearningWhichKind(double hate, double offensive)
+    {
+        var id = Id(await CreateComment());
+        if (offensive > 0)
+        {
+            var request = await _factory.RequestForAsync(id);
+            await _factory.DeliverResultAsync(Scored(request, hate, offensive, 0.0, "offensive"));
+            (await AdminStatus(id)).Should().Be("InReview");
+        }
+
+        foreach (var url in new[] { $"{CommentsUrl}/ByUserId/{AuthorId}", $"{CommentsUrl}/mine?eventId={EventId}" })
+        {
+            var comment = (await Read(url, AuthorId)).Should().ContainSingle().Subject;
+            Id(comment).Should().Be(id);
+            comment.GetProperty("status").GetString().Should().Be("AwaitingReview");
+            comment.GetProperty("awaiting_since").GetString().Should().EndWith("Z");
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("2")]
+    public async Task OthersNeverSeeAnAwaitingCommentEvenAfterItsAuthorReadIt(string? viewer)
+    {
+        var id = Id(await CreateComment());
+        (await Read($"{CommentsUrl}/ByUserId/{AuthorId}", AuthorId)).Should().ContainSingle();
+
+        foreach (var url in new[]
+                 {
+                     $"{CommentsUrl}/ByUserId/{AuthorId}", $"{CommentsUrl}/ByEventId/{EventId}",
+                     $"{CommentsUrl}/paginated?event_id={EventId}"
+                 })
+            (await Read(url, viewer)).Should().BeEmpty(url);
+
+        // an admin reading as a plain visitor is no exception
+        (await Read($"{CommentsUrl}/ByUserId/{AuthorId}", "2", "admin")).Should().BeEmpty();
+        foreach (var url in new[] { $"{CommentsUrl}/{id}", $"{CommentsUrl}/userInfoByComment/{id}" })
+        {
+            using var request = Request(HttpMethod.Get, url, viewer);
+            (await _client.SendAsync(request)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
+        (await EventCommentsOverGrpc(EventId)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task MineHoldsOnlyTheCallersVisibleCommentsForThatEvent()
+    {
+        var published = Id(await CreateComment("Published"));
+        await _factory.PublishByModelAsync(published);
+        var rejected = Id(await CreateComment("Rejected"));
+        await _factory.PublishByModelAsync(rejected);
+        await AdminReject(rejected);
+        var waiting = Id(await CreateComment("Waiting"));
+        await CreateComment("Another event", eventId: "6500000000000000000000cd");
+
+        var mine = await Read($"{CommentsUrl}/mine?eventId={EventId}", AuthorId);
+
+        mine.Select(c => (Id(c), c.GetProperty("status").GetString())).Should()
+            .BeEquivalentTo(new[] { (published, "Published"), (waiting, "AwaitingReview") });
+        (await Read($"{CommentsUrl}/mine?eventId={EventId}", "2")).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null, "mine?eventId=6500000000000000000000ab", HttpStatusCode.Unauthorized)]
+    [InlineData(AuthorId, "mine", HttpStatusCode.BadRequest)]
+    public async Task MineNeedsACallerAndAnEvent(string? subject, string path, HttpStatusCode expected)
+    {
+        using var request = Request(HttpMethod.Get, $"{CommentsUrl}/{path}", subject);
+
+        (await _client.SendAsync(request)).StatusCode.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task PublishingClearsTheAuthorsCachedList()
+    {
+        var first = Id(await CreateComment());
+        await _factory.PublishByModelAsync(first);
+        (await Read($"{CommentsUrl}/ByUserId/{AuthorId}", null)).Should().ContainSingle();
+        var second = Id(await CreateComment());
+
+        await _factory.PublishByModelAsync(second);
+
+        using var scope = _factory.Services.CreateScope();
+        var cache = scope.ServiceProvider.GetRequiredService<IDistributedCache>();
+        (await cache.GetStringAsync($"userComments_userId:{AuthorId}")).Should().BeNull();
+        (await Read($"{CommentsUrl}/ByUserId/{AuthorId}", null)).Select(Id)
+            .Should().BeEquivalentTo(new[] { first, second });
+    }
+
+    [Theory]
+    [InlineData("PUT", false)]
+    [InlineData("PUT", true)]
+    [InlineData("DELETE", false)]
+    [InlineData("DELETE", true)]
+    public async Task AuthorCannotChangeAnAwaitingComment(string method, bool inReview)
+    {
+        var id = Id(await CreateComment("Untouched"));
+        if (inReview)
+            await _factory.DeliverResultAsync(
+                Scored(await _factory.RequestForAsync(id), 0.0, 1.0, 0.0, "offensive"));
+        using var request = Request(new HttpMethod(method), $"{CommentsUrl}/{id}", AuthorId);
+        if (method == "PUT")
+            request.Content = JsonContent.Create(new { comment = "Changed", rating = 5 });
+
+        using var response = await _client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("detail").GetString().Should().Be("This comment is awaiting review");
+        (await StoredComment(id)).comment.Should().Be("Untouched");
+    }
+
+    [Theory]
+    [InlineData("PUT", "user", HttpStatusCode.NotFound)]
+    [InlineData("DELETE", "user", HttpStatusCode.NotFound)]
+    [InlineData("DELETE", "admin", HttpStatusCode.Forbidden)]
+    public async Task OthersGetTheSameAnswerForAnAwaitingCommentAsForARejectedOne(string method, string role,
+        HttpStatusCode expected)
+    {
+        var id = Id(await CreateComment());
+        using var request = Request(new HttpMethod(method), $"{CommentsUrl}/{id}", "2", role);
+        if (method == "PUT")
+            request.Content = JsonContent.Create(new { comment = "Changed", rating = 5 });
+
+        (await _client.SendAsync(request)).StatusCode.Should().Be(expected);
+    }
+
     private async Task<JsonElement> CreateComment(string text = "Original comment", string? correlationId = null,
         HttpClient? client = null, string eventId = EventId)
     {
@@ -368,6 +504,27 @@ public class CommentModerationTests : IDisposable
         }
 
         return request;
+    }
+
+    private async Task<List<JsonElement>> Read(string url, string? subject, string role = "user")
+    {
+        using var request = Request(HttpMethod.Get, url, subject, role);
+        using var response = await _client.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, url);
+        return (await response.Content.ReadFromJsonAsync<List<JsonElement>>())!;
+    }
+
+    private async Task<IReadOnlyList<EventCommentResponse>> EventCommentsOverGrpc(string eventId)
+    {
+        using var channel = GrpcChannel.ForAddress(_client.BaseAddress!,
+            new GrpcChannelOptions { HttpClient = _client });
+        var method = new Method<GetEventCommentsRequest, EventCommentsResponse>(
+            MethodType.Unary, "users.UserProfile", "GetEventComments",
+            Marshallers.Create(message => message.ToByteArray(), GetEventCommentsRequest.Parser.ParseFrom),
+            Marshallers.Create(message => message.ToByteArray(), EventCommentsResponse.Parser.ParseFrom));
+        var response = await channel.CreateCallInvoker().AsyncUnaryCall(
+            method, null, new CallOptions(), new GetEventCommentsRequest { EventId = eventId });
+        return response.Comments;
     }
 
     private async Task<string> AdminStatus(int id)

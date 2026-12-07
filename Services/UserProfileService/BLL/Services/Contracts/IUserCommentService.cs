@@ -8,7 +8,8 @@ namespace BLL.Services.Contracts;
 public interface IUserCommentService
 {
     Task<IEnumerable<UserCommentResponceDTO>> GetAllByEventId(string eventId);
-    Task<IEnumerable<UserCommentResponceDTO>> GetAllByUserId(string userId);
+    Task<IEnumerable<UserCommentResponceDTO>> GetAllByUserId(string userId, string? viewerId);
+    Task<IEnumerable<UserCommentResponceDTO>> GetOwnByEventId(string userId, string eventId);
     Task<UserInfoFromCommentResponceDTO> GetUserInfoFromCommentId(int commentId);
     Task<UserCommentResponceDTO> GetById(int commentId);
     Task<UserCommentResponceDTO> CreateAsync(string userId, UserCommentCreateRequestDTO dto, string? correlationId,

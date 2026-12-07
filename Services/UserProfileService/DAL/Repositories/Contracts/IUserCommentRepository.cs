@@ -10,6 +10,8 @@ public interface IUserCommentRepository : IGenericRepository<UserComment>
     Task<IEnumerable<UserComment>> GetAllByEventId(string id);
     Task<IEnumerable<UserComment>> GetAllByUserId(string id);
     Task<int[]> GetPublishedIdsByUserId(string id);
+    Task<IEnumerable<UserComment>> GetPublishedByUserAndEvent(string userId, string eventId);
+    Task<List<AwaitingComment>> GetAwaitingByUserId(string userId, string? eventId = null);
 
     Task<UserInfoAndComment?> GetUserInfoByCommentId(int id);
     Task<PagedList<UserComment>> GetAllPaginatedAsync(UserCommentParameters parameters, ISortHelper<UserComment> sortHelper);

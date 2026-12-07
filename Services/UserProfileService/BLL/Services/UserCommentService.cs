@@ -36,7 +36,22 @@ public class UserCommentService : IUserCommentService
         return allComments.Adapt<IEnumerable<UserCommentResponceDTO>>();
     }
 
-    public async Task<IEnumerable<UserCommentResponceDTO>> GetAllByUserId(string userId)
+    public async Task<IEnumerable<UserCommentResponceDTO>> GetAllByUserId(string userId, string? viewerId)
+    {
+        // read before the published list so a comment published in between is not lost
+        var awaiting = userId == viewerId ? await GetAwaitingAsync(userId) : [];
+        return Merge(await GetPublishedByUserIdAsync(userId), awaiting);
+    }
+
+    public async Task<IEnumerable<UserCommentResponceDTO>> GetOwnByEventId(string userId, string eventId)
+    {
+        var awaiting = await GetAwaitingAsync(userId, eventId);
+        var published = await _unitOfWork.UserCommentRepository.GetPublishedByUserAndEvent(userId, eventId);
+        return Merge(published.Adapt<List<UserCommentResponceDTO>>(), awaiting);
+    }
+
+    // only published comments are cached so the cache can never show another caller an awaiting one
+    private async Task<List<UserCommentResponceDTO>> GetPublishedByUserIdAsync(string userId)
     {
         string cacheKey = AuthorCommentsCacheKey(userId);
         var repository = _unitOfWork.UserCommentRepository;
@@ -59,8 +74,25 @@ public class UserCommentService : IUserCommentService
             }
         }
         
-        return allComments.Adapt<IEnumerable<UserCommentResponceDTO>>();
+        return allComments.Adapt<List<UserCommentResponceDTO>>();
     }
+
+    private async Task<List<UserCommentResponceDTO>> GetAwaitingAsync(string userId, string? eventId = null)
+    {
+        var awaiting = await _unitOfWork.UserCommentRepository.GetAwaitingByUserId(userId, eventId);
+        return awaiting.Select(item =>
+        {
+            var response = item.Comment.Adapt<UserCommentResponceDTO>();
+            response.awaiting_since = item.Since is { } since
+                ? DateTime.SpecifyKind(since, DateTimeKind.Utc)
+                : null;
+            return response;
+        }).ToList();
+    }
+
+    private static List<UserCommentResponceDTO> Merge(
+        List<UserCommentResponceDTO> published, List<UserCommentResponceDTO> awaiting) =>
+        published.Concat(awaiting.ExceptBy(published.Select(c => c.id), c => c.id)).ToList();
 
     public async Task<UserInfoFromCommentResponceDTO> GetUserInfoFromCommentId(int commentId)
     {
@@ -108,7 +140,9 @@ public class UserCommentService : IUserCommentService
 
     public async Task UpdateAsync(int commentId, string userId, UserCommentUpdateRequestDTO dto, CancellationToken cancellationToken = default)
     {
-        var commentToUpdate = await GetPublishedCommentAsync(commentId);
+        var comment = await _unitOfWork.UserCommentRepository.GetByIdAsync(commentId);
+        RefuseWhileAwaitingReview(comment, userId);
+        var commentToUpdate = RequirePublished(comment, commentId);
         if (commentToUpdate.user_id != userId)
             throw new ForbiddenException("Only the author can edit this comment.");
 
@@ -146,6 +180,7 @@ public class UserCommentService : IUserCommentService
     public async Task DeleteAsync(int commentId, string userId, bool isAdmin, CancellationToken cancellationToken = default)
     {
         var comment = await _unitOfWork.UserCommentRepository.GetByIdAsync(commentId);
+        RefuseWhileAwaitingReview(comment, userId);
         if (comment is not null && comment.user_id != userId &&
             (isAdmin || comment.status == CommentStatus.Published))
             throw new ForbiddenException("Only the author can delete this comment.");
@@ -192,6 +227,13 @@ public class UserCommentService : IUserCommentService
 
     private static UserComment RequirePublished(UserComment? comment, int commentId) =>
         comment is { status: CommentStatus.Published } ? comment : throw CommentNotFound(commentId);
+
+    // one message for both states so the author cannot tell them apart
+    private static void RefuseWhileAwaitingReview(UserComment? comment, string userId)
+    {
+        if (comment is not null && comment.user_id == userId && comment.status.IsAwaitingReview())
+            throw new ConflictException("This comment is awaiting review");
+    }
 
     private static NotFoundException CommentNotFound(int commentId) =>
         new($"Comment with id {commentId} not found");
