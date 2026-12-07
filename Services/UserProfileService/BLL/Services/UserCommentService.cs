@@ -161,14 +161,8 @@ public class UserCommentService : IUserCommentService
         var textChanged = comment.comment != dto.comment;
         dto.Adapt(comment);
         comment.is_changed = true;
-        // the model never saw the new text
         if (textChanged)
-        {
-            comment.version++;
-            comment.StartModerationAttempt();
-            comment.ClearModelScores();
-            comment.ClearDecision();
-        }
+            comment.ResetForNewText();
 
         try
         {
@@ -261,14 +255,15 @@ public class UserCommentService : IUserCommentService
 
     // others must not learn that an awaiting comment exists
     private static UserComment RequireEditable(UserComment? comment, string userId, int commentId) =>
-        comment is not null && comment.user_id == userId && comment.status.IsAwaitingReview()
-            ? comment
-            : RequirePublished(comment, commentId);
+        IsOwnAwaiting(comment, userId) ? comment! : RequirePublished(comment, commentId);
+
+    private static bool IsOwnAwaiting(UserComment? comment, string userId) =>
+        comment is not null && comment.user_id == userId && comment.status.IsAwaitingReview();
 
     // one message for both states so the author cannot tell them apart
     private static void RefuseWhileAwaitingReview(UserComment? comment, string userId)
     {
-        if (comment is not null && comment.user_id == userId && comment.status.IsAwaitingReview())
+        if (IsOwnAwaiting(comment, userId))
             throw AwaitingReview();
     }
 

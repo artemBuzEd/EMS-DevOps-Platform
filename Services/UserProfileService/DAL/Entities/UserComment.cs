@@ -38,8 +38,12 @@ public class UserComment
         current_moderation_attempt_id = Guid.NewGuid();
     }
 
-    public void ClearDecision()
+    // the model never saw the new text so nothing decided about the old one still holds
+    public void ResetForNewText()
     {
+        version++;
+        StartModerationAttempt();
+        ClearModelScores();
         decision_source = null;
         decision_actor_id = null;
         decision_at = null;
@@ -47,7 +51,7 @@ public class UserComment
         decision_note = null;
     }
 
-    public void ClearModelScores()
+    private void ClearModelScores()
     {
         toxicity_score = null;
         hate_probability = null;
