@@ -117,4 +117,28 @@ public class UserCommentRepository : GenericRepository<UserComment>, IUserCommen
                 .SetProperty(c => c.decision_note, note), cancellationToken);
         return updated == 1;
     }
+
+    public async Task<bool> ApplyModelJudgementAsync(int id, Guid attemptId, int version, ModelJudgement judgement,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _table
+            .Where(c => c.id == id && c.status == CommentStatus.Pending
+                        && c.current_moderation_attempt_id == attemptId && c.version == version)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(c => c.status, judgement.Status)
+                .SetProperty(c => c.decision_source, CommentDecisionSource.AiPolicy)
+                .SetProperty(c => c.decision_actor_id, (string?)null)
+                .SetProperty(c => c.decision_at, judgement.JudgedAt)
+                .SetProperty(c => c.decision_reason_code, judgement.ReasonCode)
+                .SetProperty(c => c.decision_note, (string?)null)
+                .SetProperty(c => c.toxicity_score, judgement.ToxicityScore)
+                .SetProperty(c => c.hate_probability, judgement.HateProbability)
+                .SetProperty(c => c.offensive_probability, judgement.OffensiveProbability)
+                .SetProperty(c => c.neither_probability, judgement.NeitherProbability)
+                .SetProperty(c => c.model_label, judgement.Label)
+                .SetProperty(c => c.model_version, judgement.ModelVersion)
+                .SetProperty(c => c.policy_version, judgement.PolicyVersion)
+                .SetProperty(c => c.judged_at, judgement.JudgedAt), cancellationToken);
+        return updated == 1;
+    }
 }

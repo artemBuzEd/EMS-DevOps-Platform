@@ -16,4 +16,6 @@ public interface IUserCommentRepository : IGenericRepository<UserComment>
     Task<PagedList<UserComment>> GetForAdminAsync(AdminCommentParameters parameters, CancellationToken cancellationToken);
     Task<bool> SetModerationDecisionAsync(int id, CommentStatus from, CommentStatus to,
         string actorId, DateTime decidedAt, string? reasonCode, string? note, CancellationToken cancellationToken);
+    Task<bool> ApplyModelJudgementAsync(int id, Guid attemptId, int version, ModelJudgement judgement,
+        CancellationToken cancellationToken);
 }

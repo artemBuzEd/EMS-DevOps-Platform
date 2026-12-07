@@ -47,7 +47,7 @@ public class UserCommentControllerTests : IDisposable
     {
         var text = string.Concat(Enumerable.Repeat(character, 499)) + lastCharacter;
 
-        var created = await CreateComment(text);
+        var created = await CreatePublishedComment(text);
 
         var saved = await _client.GetFromJsonAsync<UserCommentResponceDTO>($"{CommentsUrl}/{created.id}");
         saved!.comment.Should().Be(text);
@@ -79,7 +79,7 @@ public class UserCommentControllerTests : IDisposable
     [InlineData("😀", "😀")]
     public async Task EditComment_Accepts500Characters(string character, string lastCharacter)
     {
-        var original = await CreateComment();
+        var original = await CreatePublishedComment();
         var text = string.Concat(Enumerable.Repeat(character, 499)) + lastCharacter;
         using var request = CreateRequest(HttpMethod.Put, original.id, AuthorId, "user");
         request.Content = JsonContent.Create(new { comment = text, rating = 5 });
@@ -96,7 +96,7 @@ public class UserCommentControllerTests : IDisposable
     [InlineData("😀", "😀")]
     public async Task EditComment_Rejects501CharactersWithoutChangingComment(string character, string lastCharacter)
     {
-        var original = await CreateComment();
+        var original = await CreatePublishedComment();
         var text = string.Concat(Enumerable.Repeat(character, 500)) + lastCharacter;
         using var request = CreateRequest(HttpMethod.Put, original.id, AuthorId, "user");
         request.Content = JsonContent.Create(new { comment = text, rating = 5 });
@@ -117,7 +117,7 @@ public class UserCommentControllerTests : IDisposable
     [InlineData(null, null, HttpStatusCode.Unauthorized)]
     public async Task EditComment_RequiresAuthor(string? subject, string? role, HttpStatusCode expectedStatus)
     {
-        var original = await CreateComment();
+        var original = await CreatePublishedComment();
         using var request = CreateRequest(HttpMethod.Put, original.id, subject, role);
         request.Content = JsonContent.Create(new { comment = "Updated comment", rating = 5 });
 
@@ -144,7 +144,7 @@ public class UserCommentControllerTests : IDisposable
     [InlineData(null, null, HttpStatusCode.Unauthorized)]
     public async Task DeleteComment_RequiresAuthor(string? subject, string? role, HttpStatusCode expectedStatus)
     {
-        var original = await CreateComment();
+        var original = await CreatePublishedComment();
         using var request = CreateRequest(HttpMethod.Delete, original.id, subject, role);
 
         using var response = await _client.SendAsync(request);
@@ -178,7 +178,7 @@ public class UserCommentControllerTests : IDisposable
     {
         var before = await GetAuthorComments();
 
-        var created = await CreateComment();
+        var created = await CreatePublishedComment();
 
         var after = await GetAuthorComments();
         after.Select(comment => comment.id).Should().BeEquivalentTo(
@@ -188,7 +188,7 @@ public class UserCommentControllerTests : IDisposable
     [Fact]
     public async Task EditComment_UpdatesPreviouslyReadAuthorList()
     {
-        var original = await CreateComment();
+        var original = await CreatePublishedComment();
         var before = await GetAuthorComments();
         before.Should().Contain(comment => comment.id == original.id && comment.comment == original.comment);
 
@@ -208,7 +208,7 @@ public class UserCommentControllerTests : IDisposable
     [InlineData(AuthorId, "admin")]
     public async Task DeleteComment_RemovesCommentFromPreviouslyReadAuthorList(string subject, string role)
     {
-        var original = await CreateComment();
+        var original = await CreatePublishedComment();
         var before = await GetAuthorComments();
         before.Should().Contain(comment => comment.id == original.id);
 
@@ -224,7 +224,7 @@ public class UserCommentControllerTests : IDisposable
     [Fact]
     public async Task RejectedCommentDisappearsFromPublicListsAndReturnsAfterRestore()
     {
-        var original = await CreateComment();
+        var original = await CreatePublishedComment();
         using var channel = GrpcChannel.ForAddress(_client.BaseAddress!,
             new GrpcChannelOptions { HttpClient = _client });
         var eventComments = new Method<GetEventCommentsRequest, EventCommentsResponse>(
@@ -259,7 +259,7 @@ public class UserCommentControllerTests : IDisposable
     [Fact]
     public async Task RejectedCommentCannotBeReadEditedOrDeletedByItsAuthor()
     {
-        var original = await CreateComment();
+        var original = await CreatePublishedComment();
         await Moderate(original.id, reject: true);
 
         foreach (var path in new[] { $"{original.id}", $"userInfoByComment/{original.id}" })
@@ -311,7 +311,7 @@ public class UserCommentControllerTests : IDisposable
             $"{CommentsUrl}/ByUserId/{AuthorId}"))!;
     }
 
-    private async Task<UserCommentResponceDTO> CreateComment(string text = "Original comment")
+    private async Task<UserCommentResponceDTO> CreatePublishedComment(string text = "Original comment")
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, CommentsUrl);
         Authenticate(request, AuthorId, "user");
@@ -324,7 +324,10 @@ public class UserCommentControllerTests : IDisposable
 
         using var response = await _client.SendAsync(request);
         response.StatusCode.Should().Be(HttpStatusCode.Created);
-        return (await response.Content.ReadFromJsonAsync<UserCommentResponceDTO>())!;
+        var created = (await response.Content.ReadFromJsonAsync<UserCommentResponceDTO>())!;
+
+        await _factory.PublishByModelAsync(created.id);
+        return (await _client.GetFromJsonAsync<UserCommentResponceDTO>($"{CommentsUrl}/{created.id}"))!;
     }
 
     private static HttpRequestMessage CreateRequest(HttpMethod method, int commentId, string? subject, string? role)

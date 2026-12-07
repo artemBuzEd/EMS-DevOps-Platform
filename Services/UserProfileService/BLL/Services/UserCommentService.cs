@@ -1,6 +1,7 @@
 using BLL.DTOs.Request.UserComment;
 using BLL.DTOs.Responce;
 using BLL.Exceptions;
+using BLL.Moderation;
 using BLL.Services.Contracts;
 using Common;
 using DAL.Entities;
@@ -74,14 +75,22 @@ public class UserCommentService : IUserCommentService
         return comment.Adapt<UserCommentResponceDTO>();
     }
 
-    public async Task<UserCommentResponceDTO> CreateAsync(string userId, UserCommentCreateRequestDTO dto, CancellationToken cancellationToken = default)
+    public async Task<UserCommentResponceDTO> CreateAsync(string userId, UserCommentCreateRequestDTO dto,
+        string? correlationId, CancellationToken cancellationToken = default)
     {
         var commentToCreate = dto.Adapt<UserComment>();
         commentToCreate.user_id = userId;
+        commentToCreate.status = CommentStatus.Pending;
+        commentToCreate.current_moderation_attempt_id = Guid.NewGuid();
+        ModerationOutboxMessage request;
         try
         {
             await _unitOfWork.BeginTransactionAsync(cancellationToken);
             await _unitOfWork.UserCommentRepository.CreateAsync(commentToCreate);
+            await _unitOfWork.CompleteAsync(cancellationToken);
+            // the request carries the comment id so it is built after the first save
+            request = ModerationRequests.For(commentToCreate, correlationId, DateTime.UtcNow);
+            _unitOfWork.ModerationRepository.AddRequest(request);
             await _unitOfWork.CompleteAsync(cancellationToken);
             await _unitOfWork.CommitTransactionAsync(cancellationToken);
         }
@@ -92,7 +101,9 @@ public class UserCommentService : IUserCommentService
         }
 
         await InvalidateAuthorCommentsAsync(commentToCreate.user_id);
-        return commentToCreate.Adapt<UserCommentResponceDTO>();
+        var response = commentToCreate.Adapt<UserCommentResponceDTO>();
+        response.awaiting_since = request.created_at;
+        return response;
     }
 
     public async Task UpdateAsync(int commentId, string userId, UserCommentUpdateRequestDTO dto, CancellationToken cancellationToken = default)

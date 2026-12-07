@@ -5,6 +5,7 @@ using BLL.DTOs.Validation;
 using BLL.DTOs.Validation.CreateValidation;
 using BLL.DTOs.Validation.UpdateValidation;
 using BLL.Mapping;
+using BLL.Moderation;
 using BLL.Services;
 using BLL.Services.Contracts;
 using Common.FileStorage;
@@ -87,6 +88,7 @@ builder.Services.AddScoped<IUserCommentRepository, UserCommentRepository>();
 builder.Services.AddScoped<IUserProfileRepository, UserProfileRepository>();
 builder.Services.AddScoped<IUserEventCalendarRepository, UserEventCalendarRepository>();
 builder.Services.AddScoped<ITrainingSampleRepository, TrainingSampleRepository>();
+builder.Services.AddScoped<IModerationRepository, ModerationRepository>();
 //UnitOfWork
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 //Services
@@ -97,6 +99,10 @@ builder.Services.AddScoped<IAdminOverviewService, AdminOverviewService>();
 builder.Services.AddScoped<IAdminEventDependentsService, AdminEventDependentsService>();
 builder.Services.AddScoped<IAdminCommentService, AdminCommentService>();
 builder.Services.AddScoped<IAdminUserService, AdminUserService>();
+//Moderation
+builder.Services.Configure<ModerationOptions>(builder.Configuration.GetSection(ModerationOptions.Section));
+builder.Services.AddScoped<OutboxDispatcher>();
+builder.Services.AddScoped<ModerationResultHandler>();
 //Validation
 builder.Services.AddFluentValidationAutoValidation();
 builder.Services.AddFluentValidationClientsideAdapters();

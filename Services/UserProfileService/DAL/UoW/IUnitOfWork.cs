@@ -9,6 +9,7 @@ public interface IUnitOfWork
     IUserCommentRepository UserCommentRepository { get; }
     IUserEventCalendarRepository UserEventCalendarRepository { get; }
     ITrainingSampleRepository TrainingSampleRepository { get; }
+    IModerationRepository ModerationRepository { get; }
     
     Task BeginTransactionAsync(CancellationToken cancellationToken);
     Task CommitTransactionAsync(CancellationToken cancellationToken);

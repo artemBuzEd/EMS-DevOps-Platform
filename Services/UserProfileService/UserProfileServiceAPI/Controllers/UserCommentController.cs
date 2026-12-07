@@ -73,7 +73,8 @@ public class UserCommentController : ControllerBase
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
 
-        var comment = await _userCommentService.CreateAsync(userId, dto, cancellationToken);
+        var correlationId = Request.Headers["X-Correlation-Id"].FirstOrDefault();
+        var comment = await _userCommentService.CreateAsync(userId, dto, correlationId, cancellationToken);
         return CreatedAtAction(nameof(GetByCommentId), new {commentId = comment.id}, comment);
     }
     

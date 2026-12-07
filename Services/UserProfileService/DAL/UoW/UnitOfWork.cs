@@ -13,18 +13,21 @@ public class UnitOfWork : IUnitOfWork
     public IUserCommentRepository UserCommentRepository { get; }
     public IUserEventCalendarRepository UserEventCalendarRepository { get; }
     public ITrainingSampleRepository TrainingSampleRepository { get; }
+    public IModerationRepository ModerationRepository { get; }
 
     public UnitOfWork(UserProfileDbContext dbContext, 
         IUserProfileRepository userProfiles,
         IUserCommentRepository userComments,
         IUserEventCalendarRepository userEventCalendars,
-        ITrainingSampleRepository trainingSamples)
+        ITrainingSampleRepository trainingSamples,
+        IModerationRepository moderation)
     {
         _context = dbContext;
         UserProfileRepository = userProfiles;
         UserCommentRepository = userComments;
         UserEventCalendarRepository = userEventCalendars;
         TrainingSampleRepository = trainingSamples;
+        ModerationRepository = moderation;
     }
 
     public async Task BeginTransactionAsync(CancellationToken cancellationToken = default)

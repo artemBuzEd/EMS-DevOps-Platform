@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using BLL.Keycloak;
+using BLL.Moderation;
 using BLL.Services;
 using Common.FileStorage;
 using DAL.EntityConfig;
@@ -23,6 +24,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
     public FakeKeycloakAdminClient Keycloak { get; } = new();
 
     public FailingProfileWrites ProfileWrites { get; } = new();
+
+    public FakeModerationRequestChannel Moderation { get; } = new();
 
     public CapturingLogger<AdminUserService> AdminUserLogs { get; } = new();
 
@@ -74,6 +77,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IKeycloakAdminClient>();
             services.AddSingleton<IKeycloakAdminClient>(Keycloak);
+
+            services.AddSingleton<IModerationRequestChannel>(Moderation);
 
             services.AddSingleton<ILogger<AdminUserService>>(AdminUserLogs);
         });

@@ -1,0 +1,421 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using DAL.Entities;
+using DAL.EntityConfig;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using UserProfileService.IntegrationTests.Infrastructure;
+using static UserProfileService.IntegrationTests.Infrastructure.ModerationPipeline;
+
+namespace UserProfileService.IntegrationTests.Controllers;
+
+public class CommentModerationTests : IDisposable
+{
+    private const string CommentsUrl = "/api/users/UserComment";
+    private const string AdminUrl = "/api/users/admin/comments";
+    private const string AuthorId = "1";
+    private const string EventId = "6500000000000000000000ab";
+
+    private readonly CustomWebApplicationFactory _factory = new();
+    private readonly HttpClient _client;
+
+    public CommentModerationTests()
+    {
+        _factory.InitializeDb();
+        using var scope = _factory.Services.CreateScope();
+        DatabaseSeeder.Seed(scope.ServiceProvider.GetRequiredService<UserProfileDbContext>());
+        _client = _factory.CreateClient();
+        _client.DefaultRequestHeaders.Authorization = null;
+    }
+
+    public void Dispose()
+    {
+        _client.Dispose();
+        _factory.Dispose();
+    }
+
+    [Fact]
+    public async Task NewCommentIsPendingAndShownToItsAuthorAsAwaitingReview()
+    {
+        var created = await CreateComment("A lovely evening");
+
+        created.GetProperty("status").GetString().Should().Be("AwaitingReview");
+        created.GetProperty("awaiting_since").GetDateTimeOffset()
+            .Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1));
+        (await AdminStatus(Id(created))).Should().Be("Pending");
+    }
+
+    [Fact]
+    public async Task NewCommentQueuesOneRequestForItsFirstVersion()
+    {
+        var created = await CreateComment("A lovely evening", correlationId: "trace-me");
+
+        await _factory.SendPendingRequestsAsync();
+        await _factory.SendPendingRequestsAsync();
+
+        var request = _factory.Moderation.Sent.Should().ContainSingle().Subject;
+        var body = request.Body;
+        body.GetProperty("schema").GetInt32().Should().Be(1);
+        body.GetProperty("message_id").GetGuid().Should().Be(request.MessageId);
+        body.GetProperty("moderation_attempt_id").GetGuid().Should().NotBeEmpty();
+        body.GetProperty("comment_id").GetInt32().Should().Be(Id(created));
+        body.GetProperty("comment_version").GetInt32().Should().Be(1);
+        body.GetProperty("text").GetString().Should().Be("A lovely evening");
+        body.GetProperty("requested_at").GetString().Should().MatchRegex(@"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$");
+        body.GetProperty("correlation_id").GetString().Should().Be("trace-me");
+        request.CorrelationId.Should().Be("trace-me");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(256)]
+    public async Task MissingOrOversizedCorrelationIdIsReplacedWithANewOne(int? length)
+    {
+        var header = length is null ? null : new string('c', length.Value);
+
+        await CreateComment(correlationId: header);
+        await _factory.SendPendingRequestsAsync();
+
+        var request = _factory.Moderation.Sent.Single();
+        Guid.TryParse(request.CorrelationId, out _).Should().BeTrue();
+        request.Body.GetProperty("correlation_id").GetString().Should().Be(request.CorrelationId);
+    }
+
+    [Fact]
+    public async Task OutboxRowIsMarkedSentOnlyAfterTheBrokerConfirms()
+    {
+        await CreateComment();
+        var sentWhileUnconfirmed = new List<DateTime?>();
+        _factory.Moderation.BeforeConfirm = async () =>
+            sentWhileUnconfirmed.Add((await Outbox()).Single().sent_at);
+
+        await _factory.SendPendingRequestsAsync();
+
+        sentWhileUnconfirmed.Should().Equal((DateTime?)null);
+        var row = (await Outbox()).Single();
+        row.sent_at.Should().NotBeNull();
+        row.attempt_count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task FailedPublishKeepsTheRowForTheNextTry()
+    {
+        await CreateComment();
+        _factory.Moderation.Failure = new InvalidOperationException("broker unavailable");
+
+        (await _factory.SendPendingRequestsAsync()).Should().BeFalse();
+
+        var failed = (await Outbox()).Single();
+        failed.sent_at.Should().BeNull();
+        failed.attempt_count.Should().Be(1);
+        failed.last_error.Should().Be("broker unavailable");
+
+        _factory.Moderation.Failure = null;
+        (await _factory.SendPendingRequestsAsync()).Should().BeTrue();
+
+        _factory.Moderation.Sent.Should().ContainSingle();
+        var sent = (await Outbox()).Single();
+        sent.sent_at.Should().NotBeNull();
+        sent.attempt_count.Should().Be(2);
+        sent.last_error.Should().BeNull();
+    }
+
+    // ADR 0003 with review 0.80, reject 0.90, hate review 0.30 and auto reject off
+    [Theory]
+    [InlineData(0.05, 0.1500001, 0.7999999, "offensive", "Published")]
+    [InlineData(0.05, 0.75, 0.20, "offensive", "InReview")]
+    [InlineData(0.05, 0.85, 0.10, "offensive", "InReview")]
+    [InlineData(0.0, 1.0, 0.0, "offensive", "InReview")]
+    [InlineData(0.30, 0.0, 0.70, "neither", "InReview")]
+    [InlineData(0.2999999, 0.0, 0.7000001, "neither", "Published")]
+    public async Task ScoreDecidesTheStatus(double hate, double offensive, double neither, string label,
+        string expected)
+    {
+        var id = Id(await CreateComment());
+        var request = await _factory.RequestForAsync(id);
+
+        var disposition = await _factory.DeliverResultAsync(Scored(request, hate, offensive, neither, label));
+
+        disposition.Should().Be(BLL.Moderation.ResultDisposition.Ack);
+        (await AdminStatus(id)).Should().Be(expected);
+        var comment = await StoredComment(id);
+        comment.decision_source.Should().Be(CommentDecisionSource.AiPolicy);
+        comment.decision_reason_code.Should().BeNull();
+        comment.decision_at.Should().NotBeNull();
+        comment.judged_at.Should().NotBeNull();
+        comment.toxicity_score.Should().BeApproximately(1 - neither, 1e-9);
+        comment.hate_probability.Should().Be(hate);
+        comment.offensive_probability.Should().Be(offensive);
+        comment.neither_probability.Should().Be(neither);
+        comment.model_label.Should().Be(label);
+        comment.model_version.Should().Be("toxicity-v1");
+        comment.policy_version.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(0.05, 0.8499999, 0.1000001, "offensive", "InReview", null)]
+    [InlineData(0.05, 0.85, 0.10, "offensive", "Rejected", "toxic")]
+    [InlineData(0.80, 0.15, 0.05, "hate", "Rejected", "hate")]
+    [InlineData(0.30, 0.0, 0.70, "neither", "InReview", null)]
+    [InlineData(0.0, 0.0, 1.0, "neither", "Published", null)]
+    public async Task AutoRejectRejectsFromTheRejectThreshold(double hate, double offensive, double neither,
+        string label, string expected, string? reason)
+    {
+        using var factory = _factory.WithWebHostBuilder(builder =>
+            builder.UseSetting("Moderation:AutoRejectEnabled", "true"));
+        using var client = factory.CreateClient();
+        var id = Id(await CreateComment(client: client));
+        await Send(factory);
+        var request = _factory.Moderation.Sent.Single();
+
+        await Deliver(factory, Scored(request, hate, offensive, neither, label));
+
+        var comment = await StoredComment(id);
+        comment.status.ToString().Should().Be(expected);
+        comment.decision_source.Should().Be(CommentDecisionSource.AiPolicy);
+        comment.decision_reason_code.Should().Be(reason);
+    }
+
+    [Fact]
+    public async Task ThresholdsComeFromConfiguration()
+    {
+        using var factory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Moderation:ReviewThreshold", "0.50");
+            builder.UseSetting("Moderation:HateReviewThreshold", "0.99");
+        });
+        using var client = factory.CreateClient();
+        var id = Id(await CreateComment(client: client));
+        await Send(factory);
+
+        await Deliver(factory, Scored(_factory.Moderation.Sent.Single(), 0.4, 0.1, 0.5, "offensive"));
+
+        (await StoredComment(id)).status.Should().Be(CommentStatus.InReview);
+    }
+
+    [Fact]
+    public async Task AppliedResultIsRecorded()
+    {
+        var id = Id(await CreateComment());
+        var request = await _factory.RequestForAsync(id);
+        var messageId = Guid.NewGuid();
+
+        await _factory.DeliverResultAsync(Scored(request, 0.01, 0.02, 0.97, messageId: messageId));
+
+        var result = (await Results()).Should().ContainSingle().Subject;
+        result.message_id.Should().Be(messageId);
+        result.moderation_attempt_id.Should().Be(request.Body.GetProperty("moderation_attempt_id").GetGuid());
+        result.comment_id.Should().Be(id);
+        result.comment_version.Should().Be(1);
+        result.outcome.Should().Be(ModerationOutcome.Scored);
+        result.toxicity_score.Should().BeApproximately(0.03, 1e-9);
+        result.hate_probability.Should().Be(0.01);
+        result.offensive_probability.Should().Be(0.02);
+        result.neither_probability.Should().Be(0.97);
+        result.label.Should().Be("neither");
+        result.model_version.Should().Be("toxicity-v1");
+        result.scored_at.Should().BeCloseTo(new DateTime(2026, 12, 5, 21, 30, 1), TimeSpan.FromSeconds(1));
+        result.processing_ms.Should().Be(42);
+        result.error.Should().BeNull();
+        result.received_at.Should().NotBe(default);
+        result.applied.Should().BeTrue();
+        result.ignore_reason.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task FailedOutcomeLeavesTheCommentPending()
+    {
+        var id = Id(await CreateComment());
+        var request = await _factory.RequestForAsync(id);
+
+        var disposition = await _factory.DeliverResultAsync(Failed(request));
+
+        disposition.Should().Be(BLL.Moderation.ResultDisposition.Ack);
+        (await AdminStatus(id)).Should().Be("Pending");
+        var result = (await Results()).Single();
+        result.applied.Should().BeFalse();
+        result.ignore_reason.Should().Be(ResultIgnoreReason.Failed);
+        result.error.Should().Be("RuntimeError: out of memory");
+        result.toxicity_score.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DuplicateMessageIsStoredOnceAndChangesNothing()
+    {
+        var id = Id(await CreateComment());
+        var request = await _factory.RequestForAsync(id);
+        var messageId = Guid.NewGuid();
+        await _factory.DeliverResultAsync(Scored(request, 0.0, 0.0, 1.0, messageId: messageId));
+
+        var disposition = await _factory.DeliverResultAsync(
+            Scored(request, 0.0, 1.0, 0.0, "offensive", messageId: messageId));
+
+        disposition.Should().Be(BLL.Moderation.ResultDisposition.Ack);
+        (await AdminStatus(id)).Should().Be("Published");
+        (await Results()).Should().ContainSingle().Which.applied.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true, 1, ResultIgnoreReason.StaleAttempt)]
+    [InlineData(false, 2, ResultIgnoreReason.OldVersion)]
+    public async Task ResultForAnotherAttemptOrVersionIsIgnored(bool otherAttempt, int version,
+        ResultIgnoreReason reason)
+    {
+        var id = Id(await CreateComment());
+        var request = await _factory.RequestForAsync(id);
+
+        await _factory.DeliverResultAsync(Scored(request, 0.0, 0.0, 1.0,
+            attemptId: otherAttempt ? Guid.NewGuid() : null, version: version));
+
+        (await AdminStatus(id)).Should().Be("Pending");
+        var result = (await Results()).Single();
+        result.applied.Should().BeFalse();
+        result.ignore_reason.Should().Be(reason);
+    }
+
+    [Fact]
+    public async Task ResultAfterAnAdminDecisionIsIgnored()
+    {
+        var id = Id(await CreateComment());
+        var request = await _factory.RequestForAsync(id);
+        await _factory.DeliverResultAsync(Scored(request, 0.0, 0.0, 1.0));
+        await AdminReject(id);
+
+        await _factory.DeliverResultAsync(Scored(request, 0.0, 0.0, 1.0));
+
+        var comment = await StoredComment(id);
+        comment.status.Should().Be(CommentStatus.Rejected);
+        comment.decision_source.Should().Be(CommentDecisionSource.Admin);
+        (await Results()).Last().ignore_reason.Should().Be(ResultIgnoreReason.NotPending);
+    }
+
+    [Fact]
+    public async Task ResultForADeletedCommentIsRecordedAsMissing()
+    {
+        var id = Id(await CreateComment());
+        var request = await _factory.RequestForAsync(id);
+        await _factory.DeliverResultAsync(Scored(request, 0.0, 0.0, 1.0));
+        using var delete = Request(HttpMethod.Delete, $"{CommentsUrl}/{id}", AuthorId);
+        (await _client.SendAsync(delete)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var disposition = await _factory.DeliverResultAsync(Scored(request, 0.0, 0.0, 1.0));
+
+        disposition.Should().Be(BLL.Moderation.ResultDisposition.Ack);
+        (await Results()).Last().ignore_reason.Should().Be(ResultIgnoreReason.CommentMissing);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    [InlineData("""{"schema":2,"message_id":"0f8fad5b-d9cb-469f-a165-70867728950e","moderation_attempt_id":"7c9e6679-7425-40de-944b-e07fc1f90ae7","comment_id":1,"comment_version":1,"outcome":"failed","model_version":"v","scored_at":"2026-12-05T21:30:01Z","processing_ms":1}""")]
+    [InlineData("""{"schema":1,"message_id":"0f8fad5b-d9cb-469f-a165-70867728950e","moderation_attempt_id":"7c9e6679-7425-40de-944b-e07fc1f90ae7","comment_id":1,"comment_version":1,"outcome":"scored","model_version":"v","scored_at":"2026-12-05T21:30:01Z","processing_ms":1}""")]
+    [InlineData("""{"schema":1,"message_id":"0f8fad5b-d9cb-469f-a165-70867728950e","moderation_attempt_id":"7c9e6679-7425-40de-944b-e07fc1f90ae7","comment_id":1,"comment_version":1,"outcome":"scored","probabilities":{"hate":0,"offensive":0},"label":"neither","model_version":"v","scored_at":"2026-12-05T21:30:01Z","processing_ms":1}""")]
+    [InlineData("""{"schema":1,"message_id":"0f8fad5b-d9cb-469f-a165-70867728950e","moderation_attempt_id":"7c9e6679-7425-40de-944b-e07fc1f90ae7","comment_id":1,"comment_version":1,"outcome":"maybe","model_version":"v","scored_at":"2026-12-05T21:30:01Z","processing_ms":1}""")]
+    public async Task UnparseableResultIsRejectedAndNotStored(string body)
+    {
+        var disposition = await _factory.DeliverResultAsync(body);
+
+        disposition.Should().Be(BLL.Moderation.ResultDisposition.Reject);
+        (await Results()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DatabaseFailureAsksForRedeliveryAndChangesNothing()
+    {
+        var id = Id(await CreateComment());
+        var request = await _factory.RequestForAsync(id);
+        await Sql("CREATE TRIGGER no_results BEFORE INSERT ON ModerationResult BEGIN SELECT RAISE(ABORT, 'down'); END");
+
+        var disposition = await _factory.DeliverResultAsync(Scored(request, 0.0, 0.0, 1.0));
+
+        disposition.Should().Be(BLL.Moderation.ResultDisposition.Requeue);
+        (await AdminStatus(id)).Should().Be("Pending");
+
+        await Sql("DROP TRIGGER no_results");
+        (await _factory.DeliverResultAsync(Scored(request, 0.0, 0.0, 1.0)))
+            .Should().Be(BLL.Moderation.ResultDisposition.Ack);
+        (await AdminStatus(id)).Should().Be("Published");
+    }
+
+    private async Task<JsonElement> CreateComment(string text = "Original comment", string? correlationId = null,
+        HttpClient? client = null, string eventId = EventId)
+    {
+        using var request = Request(HttpMethod.Post, CommentsUrl, AuthorId);
+        request.Content = JsonContent.Create(new { event_id = eventId, comment = text, rating = 3 });
+        if (correlationId is not null)
+            request.Headers.Add("X-Correlation-Id", correlationId);
+
+        using var response = await (client ?? _client).SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static int Id(JsonElement comment) => comment.GetProperty("id").GetInt32();
+
+    private static HttpRequestMessage Request(HttpMethod method, string url, string? subject, string role = "user")
+    {
+        var request = new HttpRequestMessage(method, url);
+        if (subject is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName);
+            request.Headers.Add("X-Test-Sub", subject);
+            request.Headers.Add("X-Test-Roles", role);
+        }
+
+        return request;
+    }
+
+    private async Task<string> AdminStatus(int id)
+    {
+        using var request = Request(HttpMethod.Get, $"{AdminUrl}?pageSize=100", TestAuthHandler.DefaultSub, "admin");
+        using var response = await _client.SendAsync(request);
+        var page = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return page.GetProperty("items").EnumerateArray().Single(item => item.GetProperty("id").GetInt32() == id)
+            .GetProperty("status").GetString()!;
+    }
+
+    private async Task AdminReject(int id)
+    {
+        using var request = Request(HttpMethod.Post, $"{AdminUrl}/reject", TestAuthHandler.DefaultSub, "admin");
+        request.Content = JsonContent.Create(new { ids = new[] { id }, reasonCode = "spam" });
+        using var response = await _client.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    private static async Task Send(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory)
+    {
+        using var scope = factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<BLL.Moderation.OutboxDispatcher>()
+            .SendPendingAsync(CancellationToken.None);
+    }
+
+    private static async Task Deliver(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory,
+        string body)
+    {
+        using var scope = factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<BLL.Moderation.ModerationResultHandler>()
+            .HandleAsync(System.Text.Encoding.UTF8.GetBytes(body), CancellationToken.None);
+    }
+
+    private async Task<T> Query<T>(Func<UserProfileDbContext, Task<T>> query)
+    {
+        using var scope = _factory.Services.CreateScope();
+        return await query(scope.ServiceProvider.GetRequiredService<UserProfileDbContext>());
+    }
+
+    private Task<List<ModerationOutboxMessage>> Outbox() =>
+        Query(db => db.ModerationOutbox.AsNoTracking().OrderBy(row => row.id).ToListAsync());
+
+    private Task<List<ModerationResult>> Results() =>
+        Query(db => db.ModerationResults.AsNoTracking().OrderBy(row => row.id).ToListAsync());
+
+    private Task<UserComment> StoredComment(int id) =>
+        Query(db => db.UserComments.AsNoTracking().SingleAsync(comment => comment.id == id));
+
+    private Task<int> Sql(string sql) => Query(db => db.Database.ExecuteSqlRawAsync(sql));
+}

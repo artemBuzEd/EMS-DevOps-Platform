@@ -20,7 +20,8 @@ public class UnitOfWorkTests : IDisposable
     public void UnitOfWork_Repositories_ShareSameDbContext_ShouldReturnSameDbContext()
     {
         var uow = new UnitOfWork(context, new UserProfileRepository(context), new UserCommentRepository(context),
-            new UserEventCalendarRepository(context), new TrainingSampleRepository(context));
+            new UserEventCalendarRepository(context), new TrainingSampleRepository(context),
+            new ModerationRepository(context));
 
         var ctx1 = (uow.UserProfileRepository as GenericRepository<UserProfile>)?._context;
         var ctx2 = (uow.UserCommentRepository as GenericRepository<UserComment>)?._context;
