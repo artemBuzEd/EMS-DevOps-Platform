@@ -11,5 +11,7 @@ public interface IAdminCommentService
 
     Task<CommentModerationResult> RejectAsync(RejectCommentsRequest request, string actorId,
         CancellationToken cancellationToken);
+    Task<CommentModerationResult> ApproveAsync(ApproveCommentsRequest request, string actorId,
+        CancellationToken cancellationToken);
     Task<CommentModerationResult> RestoreAsync(int id, string actorId, CancellationToken cancellationToken);
 }

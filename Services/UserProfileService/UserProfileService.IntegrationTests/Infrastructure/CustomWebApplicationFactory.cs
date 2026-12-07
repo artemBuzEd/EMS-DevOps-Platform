@@ -29,6 +29,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
     public CapturingLogger<AdminUserService> AdminUserLogs { get; } = new();
 
+    public CapturingLogger<AdminCommentService> AdminCommentLogs { get; } = new();
+
     public CustomWebApplicationFactory()
     {
         _connection = new SqliteConnection("DataSource=:memory:");
@@ -81,6 +83,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             services.AddSingleton<IModerationRequestChannel>(Moderation);
 
             services.AddSingleton<ILogger<AdminUserService>>(AdminUserLogs);
+            services.AddSingleton<ILogger<AdminCommentService>>(AdminCommentLogs);
         });
     }
 

@@ -19,7 +19,8 @@ public class AdminCommentService(
         var comments = await unitOfWork.UserCommentRepository.GetForAdminAsync(parameters, cancellationToken);
         var items = comments
             .Select(c => new AdminCommentResponse(c.id, c.user_id, c.user.first_name, c.user.last_name,
-                c.event_id, c.comment, c.rating, c.added_at, c.status.ToString(), c.decision_reason_code))
+                c.event_id, c.comment, c.rating, c.added_at, c.status.ToString(), c.decision_reason_code,
+                c.model_label, c.toxicity_score, c.hate_probability, c.model_version))
             .ToList();
 
         return new PagedResponse<AdminCommentResponse>(
@@ -28,22 +29,28 @@ public class AdminCommentService(
 
     public Task<CommentModerationResult> RejectAsync(RejectCommentsRequest request, string actorId,
         CancellationToken cancellationToken) =>
-        ChangeStatusAsync(request.Ids, CommentStatus.Published, CommentStatus.Rejected, actorId,
-            request.ReasonCode, request.Note?.Trim(), cancellationToken);
+        ChangeStatusAsync("Reject", request.Ids, [CommentStatus.Published, CommentStatus.InReview],
+            CommentStatus.Rejected,
+            actorId, request.ReasonCode, request.Note?.Trim(), cancellationToken);
+
+    public Task<CommentModerationResult> ApproveAsync(ApproveCommentsRequest request, string actorId,
+        CancellationToken cancellationToken) =>
+        ChangeStatusAsync("Approve", request.Ids, [CommentStatus.InReview], CommentStatus.Published,
+            actorId, null, null, cancellationToken);
 
     public Task<CommentModerationResult> RestoreAsync(int id, string actorId, CancellationToken cancellationToken) =>
-        ChangeStatusAsync([id], CommentStatus.Rejected, CommentStatus.Published, actorId,
-            null, null, cancellationToken);
+        ChangeStatusAsync("Restore", [id], [CommentStatus.Rejected], CommentStatus.Published,
+            actorId, null, null, cancellationToken);
 
     private async Task<CommentModerationResult> ChangeStatusAsync(
-        int[] ids, CommentStatus from, CommentStatus to, string actorId,
+        string action, int[] ids, CommentStatus[] from, CommentStatus to, string actorId,
         string? reasonCode, string? note, CancellationToken cancellationToken)
     {
         var requestedIds = ids.Distinct().Order().ToArray();
         var changed = new HashSet<int>();
-        var (sampleDecision, action) = to == CommentStatus.Rejected
-            ? (TrainingSampleDecision.Rejected, "Reject")
-            : (TrainingSampleDecision.Published, "Restore");
+        var sampleDecision = to == CommentStatus.Rejected
+            ? TrainingSampleDecision.Rejected
+            : TrainingSampleDecision.Published;
         Dictionary<int, string> authors;
         var repository = unitOfWork.UserCommentRepository;
 
@@ -66,7 +73,7 @@ public class AdminCommentService(
             foreach (var comment in comments.Where(c => changed.Contains(c.id)))
             {
                 await unitOfWork.TrainingSampleRepository.UpsertAdminDecisionAsync(
-                    comment.id, comment.comment, sampleDecision, reasonCode, note, recordedAt, cancellationToken);
+                    comment, sampleDecision, reasonCode, note, recordedAt, cancellationToken);
             }
 
             await unitOfWork.CommitTransactionAsync(cancellationToken);

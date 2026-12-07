@@ -10,4 +10,8 @@ public sealed record AdminCommentResponse(
     int Rating,
     DateTime AddedAt,
     string Status,
-    string? ReasonCode);
+    string? ReasonCode,
+    string? ModelLabel,
+    double? ToxicityScore,
+    double? HateProbability,
+    string? ModelVersion);

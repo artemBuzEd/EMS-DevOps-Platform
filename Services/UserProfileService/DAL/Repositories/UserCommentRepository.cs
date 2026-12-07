@@ -121,16 +121,18 @@ public class UserCommentRepository : GenericRepository<UserComment>, IUserCommen
         }
 
         // added_at is stored as a date, so the id breaks ties within a day.
-        query = query.OrderByDescending(c => c.added_at).ThenByDescending(c => c.id);
+        query = parameters.Sort == AdminCommentParameters.OldestFirst
+            ? query.OrderBy(c => c.added_at).ThenBy(c => c.id)
+            : query.OrderByDescending(c => c.added_at).ThenByDescending(c => c.id);
 
         return await PagedList<UserComment>.ToPagedListAsync(query, parameters.Page, parameters.PageSize,
             cancellationToken);
     }
 
-    public async Task<bool> SetModerationDecisionAsync(int id, CommentStatus from, CommentStatus to,
+    public async Task<bool> SetModerationDecisionAsync(int id, CommentStatus[] allowedFrom, CommentStatus to,
         string actorId, DateTime decidedAt, string? reasonCode, string? note, CancellationToken cancellationToken)
     {
-        var updated = await _table.Where(c => c.id == id && c.status == from)
+        var updated = await _table.Where(c => c.id == id && allowedFrom.Contains(c.status))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(c => c.status, to)
                 .SetProperty(c => c.decision_source, CommentDecisionSource.Admin)

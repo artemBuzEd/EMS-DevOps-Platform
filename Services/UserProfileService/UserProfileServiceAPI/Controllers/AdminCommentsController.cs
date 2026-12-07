@@ -30,6 +30,17 @@ public class AdminCommentsController(IAdminCommentService comments) : Controller
         return await comments.RejectAsync(request, actorId, cancellationToken);
     }
 
+    [HttpPost("approve")]
+    public async Task<ActionResult<CommentModerationResult>> Approve(
+        ApproveCommentsRequest request, CancellationToken cancellationToken)
+    {
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(actorId))
+            return Unauthorized();
+
+        return await comments.ApproveAsync(request, actorId, cancellationToken);
+    }
+
     [HttpPost("{id:int}/restore")]
     public async Task<ActionResult<CommentModerationResult>> Restore(int id, CancellationToken cancellationToken)
     {

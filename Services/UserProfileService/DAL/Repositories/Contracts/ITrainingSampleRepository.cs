@@ -4,6 +4,6 @@ namespace DAL.Repositories.Contracts;
 
 public interface ITrainingSampleRepository
 {
-    Task UpsertAdminDecisionAsync(int commentId, string text, TrainingSampleDecision decision,
+    Task UpsertAdminDecisionAsync(UserComment comment, TrainingSampleDecision decision,
         string? reasonCode, string? note, DateTime recordedAt, CancellationToken cancellationToken);
 }
