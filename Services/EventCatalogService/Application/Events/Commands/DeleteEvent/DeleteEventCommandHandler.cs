@@ -66,7 +66,8 @@ public class DeleteEventCommandHandler : IRequestHandler<DeleteEventCommand>
                 Payload = message.ToJson(),
                 CreatedAt = deletedAt
             }, cancellationToken);
-            await _unitOfWork.CommitTransactionAsync(cancellationToken);
+            // a caller who disconnects now must not leave it unknown whether the event is gone
+            await _unitOfWork.CommitTransactionAsync(CancellationToken.None);
         }
         catch
         {

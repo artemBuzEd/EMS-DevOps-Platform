@@ -113,15 +113,13 @@ public class EventDeletedTests : IDisposable
     [InlineData("""{"schema":1,"message_id":"11111111-1111-1111-1111-111111111111","event_id":"secret","deleted_at":"2026-12-07T10:00:00Z"}""")]
     public async Task AnUnreadableMessageIsRejectedWithoutLoggingItsBody(string body)
     {
-        var logs = new CapturingLogger<EventDeletedHandler>();
-        using var factory = WithLogger(logs);
         await Seed(db => db.UserComments.Add(Comment("1", DeletedEvent, CommentStatus.Published)));
 
-        var disposition = await Deliver(body, factory);
+        var disposition = await Deliver(body);
 
         disposition.Should().Be(ResultDisposition.Reject);
         (await Query(db => db.UserComments)).Should().ContainSingle();
-        var entry = logs.Entries.Should().ContainSingle().Subject;
+        var entry = _factory.EventDeletedLogs.Entries.Should().ContainSingle().Subject;
         entry.Level.Should().Be(LogLevel.Warning);
         entry.Message.Should().NotContain("secret");
         entry.Exception.Should().BeNull();
@@ -169,8 +167,6 @@ public class EventDeletedTests : IDisposable
     [Fact]
     public async Task OneLogEntrySaysHowManyRowsWereDeleted()
     {
-        var logs = new CapturingLogger<EventDeletedHandler>();
-        using var factory = WithLogger(logs);
         await Seed(db =>
         {
             db.UserComments.Add(Comment("1", DeletedEvent, CommentStatus.Published));
@@ -178,27 +174,21 @@ public class EventDeletedTests : IDisposable
             db.UserEventCalendars.Add(Entry("1", DeletedEvent));
         });
 
-        await Deliver(Message(DeletedEvent), factory);
+        await Deliver(Message(DeletedEvent));
 
-        var entry = logs.Entries.Should().ContainSingle().Subject;
+        var entry = _factory.EventDeletedLogs.Entries.Should().ContainSingle().Subject;
         entry.Properties["EventId"].Should().Be(DeletedEvent);
         entry.Properties["CommentCount"].Should().Be(2);
         entry.Properties["CalendarEntryCount"].Should().Be(1);
         entry.Properties["CorrelationId"].Should().Be("correlation-28");
     }
 
-    private Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> WithLogger(
-        CapturingLogger<EventDeletedHandler> logs) =>
-        _factory.WithWebHostBuilder(builder => Microsoft.AspNetCore.TestHost.WebHostBuilderExtensions
-            .ConfigureTestServices(builder, services => services.AddSingleton<ILogger<EventDeletedHandler>>(logs)));
-
     private static string Message(string eventId) =>
         EventDeleted.For(eventId, DateTime.UtcNow, "correlation-28").ToJson();
 
-    private async Task<ResultDisposition> Deliver(string body,
-        Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>? factory = null)
+    private async Task<ResultDisposition> Deliver(string body)
     {
-        using var scope = (factory ?? _factory).Services.CreateScope();
+        using var scope = _factory.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<EventDeletedHandler>()
             .HandleAsync(Encoding.UTF8.GetBytes(body), CancellationToken.None);
     }

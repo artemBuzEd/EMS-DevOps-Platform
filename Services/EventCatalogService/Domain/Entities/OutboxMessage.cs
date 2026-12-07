@@ -2,7 +2,6 @@ namespace Domain.Entities;
 
 public class OutboxMessage
 {
-    // the message id as text
     public required string Id { get; init; }
     public required string RoutingKey { get; init; }
     public required string CorrelationId { get; init; }

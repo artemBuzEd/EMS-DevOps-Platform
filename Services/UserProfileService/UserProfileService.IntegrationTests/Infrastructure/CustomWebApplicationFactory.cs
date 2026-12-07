@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using BLL.Keycloak;
+using BLL.Events;
 using BLL.Moderation;
 using BLL.Services;
 using Common.FileStorage;
@@ -34,6 +35,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
     public CapturingLogger<AdminUserService> AdminUserLogs { get; } = new();
 
     public CapturingLogger<AdminCommentService> AdminCommentLogs { get; } = new();
+
+    public CapturingLogger<EventDeletedHandler> EventDeletedLogs { get; } = new();
 
     public CustomWebApplicationFactory()
     {
@@ -90,6 +93,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
             services.AddSingleton<ILogger<AdminUserService>>(AdminUserLogs);
             services.AddSingleton<ILogger<AdminCommentService>>(AdminCommentLogs);
+            services.AddSingleton<ILogger<EventDeletedHandler>>(EventDeletedLogs);
         });
     }
 
