@@ -18,6 +18,17 @@ public class UserComment
     public DateTime? decision_at { get; set; }
     public string? decision_reason_code { get; set; }
     public string? decision_note { get; set; }
+
+    public int version { get; set; } = 1;
+    public Guid? current_moderation_attempt_id { get; set; }
+    public double? toxicity_score { get; set; }
+    public double? hate_probability { get; set; }
+    public double? offensive_probability { get; set; }
+    public double? neither_probability { get; set; }
+    public string? model_label { get; set; }
+    public string? model_version { get; set; }
+    public int? policy_version { get; set; }
+    public DateTime? judged_at { get; set; }
     
     public virtual UserProfile user { get; set; }
 }

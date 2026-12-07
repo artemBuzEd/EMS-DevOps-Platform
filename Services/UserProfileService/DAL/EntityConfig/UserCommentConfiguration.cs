@@ -20,5 +20,6 @@ public class UserCommentConfiguration : IEntityTypeConfiguration<UserComment>
         builder.Property(u => u.added_at).HasColumnType("DATE");
         builder.Property(u => u.is_changed).HasDefaultValue(false);
         builder.Property(u => u.status).HasDefaultValue(CommentStatus.Published).IsConcurrencyToken();
+        builder.Property(u => u.version).HasDefaultValue(1);
     }
 }

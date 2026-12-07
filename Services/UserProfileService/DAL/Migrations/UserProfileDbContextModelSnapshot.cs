@@ -22,6 +22,128 @@ namespace DAL.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("DAL.Entities.ModerationOutboxMessage", b =>
+                {
+                    b.Property<int>("id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("id"));
+
+                    b.Property<int>("attempt_count")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("comment_id")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("comment_version")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("correlation_id")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("created_at")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("last_error")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("message_id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("moderation_attempt_id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("payload")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("sent_at")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("id");
+
+                    b.HasIndex("message_id")
+                        .IsUnique();
+
+                    b.HasIndex("moderation_attempt_id");
+
+                    b.HasIndex("sent_at");
+
+                    b.ToTable("ModerationOutbox", (string)null);
+                });
+
+            modelBuilder.Entity("DAL.Entities.ModerationResult", b =>
+                {
+                    b.Property<int>("id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("id"));
+
+                    b.Property<bool>("applied")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("comment_id")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("comment_version")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("error")
+                        .HasColumnType("text");
+
+                    b.Property<double?>("hate_probability")
+                        .HasColumnType("double precision");
+
+                    b.Property<int?>("ignore_reason")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("label")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("message_id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("model_version")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("moderation_attempt_id")
+                        .HasColumnType("uuid");
+
+                    b.Property<double?>("neither_probability")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("offensive_probability")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("outcome")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("processing_ms")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("received_at")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("scored_at")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<double?>("toxicity_score")
+                        .HasColumnType("double precision");
+
+                    b.HasKey("id");
+
+                    b.HasIndex("comment_id");
+
+                    b.HasIndex("message_id")
+                        .IsUnique();
+
+                    b.ToTable("ModerationResult", (string)null);
+                });
+
             modelBuilder.Entity("DAL.Entities.TrainingSample", b =>
                 {
                     b.Property<int>("comment_id")
@@ -88,6 +210,9 @@ namespace DAL.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<Guid?>("current_moderation_attempt_id")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("decision_actor_id")
                         .HasColumnType("text");
 
@@ -107,10 +232,31 @@ namespace DAL.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<double?>("hate_probability")
+                        .HasColumnType("double precision");
+
                     b.Property<bool>("is_changed")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
+
+                    b.Property<DateTime?>("judged_at")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("model_label")
+                        .HasColumnType("text");
+
+                    b.Property<string>("model_version")
+                        .HasColumnType("text");
+
+                    b.Property<double?>("neither_probability")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("offensive_probability")
+                        .HasColumnType("double precision");
+
+                    b.Property<int?>("policy_version")
+                        .HasColumnType("integer");
 
                     b.Property<int>("rating")
                         .HasColumnType("integer");
@@ -121,9 +267,17 @@ namespace DAL.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(0);
 
+                    b.Property<double?>("toxicity_score")
+                        .HasColumnType("double precision");
+
                     b.Property<string>("user_id")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<int>("version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
 
                     b.HasKey("id");
 

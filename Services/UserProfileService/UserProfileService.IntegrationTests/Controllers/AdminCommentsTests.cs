@@ -115,13 +115,37 @@ public class AdminCommentsTests : IDisposable
     }
 
     [Theory]
+    [InlineData("Pending", 5)]
+    [InlineData("InReview", 6)]
+    public async Task AdminSeesAndFiltersCommentsWaitingForModeration(string status, int expectedId)
+    {
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<UserProfileDbContext>();
+            var pending = Comment(5, "1", "event-c", 4, "Waiting for a score", day: 4);
+            pending.status = CommentStatus.Pending;
+            var inReview = Comment(6, "2", "event-c", 2, "Waiting for an admin", day: 5);
+            inReview.status = CommentStatus.InReview;
+            db.UserComments.AddRange(pending, inReview);
+            db.SaveChanges();
+        }
+
+        var page = await _client.GetFromJsonAsync<JsonElement>($"{CommentsPath}?status={status}");
+        var counts = await _client.GetFromJsonAsync<JsonElement>("/api/users/admin/overview-counts");
+
+        Assert.Equal(new[] { expectedId }, Ids(page));
+        Assert.Equal(status, page.GetProperty("items")[0].GetProperty("status").GetString());
+        Assert.Equal(6, counts.GetProperty("totalComments").GetInt64());
+    }
+
+    [Theory]
     [InlineData("page=0")]
     [InlineData("page=2147483647")]
     [InlineData("pageSize=0")]
     [InlineData("pageSize=101")]
     [InlineData("rating=6")]
     [InlineData("from=yesterday")]
-    [InlineData("status=Pending")]
+    [InlineData("status=AwaitingReview")]
     [InlineData("status=42")]
     public async Task InvalidQueryIsRejected(string query)
     {
