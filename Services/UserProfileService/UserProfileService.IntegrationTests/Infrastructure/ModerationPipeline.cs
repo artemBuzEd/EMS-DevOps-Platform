@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using BLL.Moderation;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace UserProfileService.IntegrationTests.Infrastructure;
@@ -14,7 +15,8 @@ public static class ModerationPipeline
             .SendPendingAsync(CancellationToken.None);
     }
 
-    public static async Task<ResultDisposition> DeliverResultAsync(this CustomWebApplicationFactory factory, string body)
+    public static async Task<ResultDisposition> DeliverResultAsync(this WebApplicationFactory<Program> factory,
+        string body)
     {
         using var scope = factory.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<ModerationResultHandler>()

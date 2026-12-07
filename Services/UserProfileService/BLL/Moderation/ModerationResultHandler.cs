@@ -18,6 +18,7 @@ public class ModerationResultHandler(
     IUnitOfWork unitOfWork,
     IUserCommentService userComments,
     IOptions<ModerationOptions> options,
+    IOptions<TrainingSampleOptions> trainingSampleOptions,
     ILogger<ModerationResultHandler> logger)
 {
     public async Task<ResultDisposition> HandleAsync(ReadOnlyMemory<byte> body, CancellationToken cancellationToken)
@@ -68,7 +69,10 @@ public class ModerationResultHandler(
                          result.ModerationAttemptId, result.CommentVersion, Judge(result, scores), cancellationToken))
             {
                 record.applied = true;
-                changedAuthorId = (await FindCommentAsync(result.CommentId))!.user_id;
+                // read after the update locked the row so this is the text that was scored
+                var comment = (await FindCommentAsync(result.CommentId))!;
+                changedAuthorId = comment.user_id;
+                await KeepPseudoLabelAsync(comment, scores, cancellationToken);
             }
             else
             {
@@ -90,6 +94,18 @@ public class ModerationResultHandler(
             await unitOfWork.RollbackTransactionAsync(CancellationToken.None);
             throw;
         }
+    }
+
+    private async Task KeepPseudoLabelAsync(UserComment comment, ModelScores scores,
+        CancellationToken cancellationToken)
+    {
+        var toxicityScore = ModerationDecisionRule.ToxicityScore(scores.Probabilities.Neither);
+        if (!ModerationDecisionRule.IsPseudoLabel(trainingSampleOptions.Value.PseudoLabelThreshold, toxicityScore,
+                scores.Label))
+            return;
+
+        await unitOfWork.TrainingSampleRepository.UpsertModelSampleAsync(comment,
+            ModerationDecisionRule.ReasonCodeFor(scores.Label), DateTime.UtcNow, cancellationToken);
     }
 
     private async Task<UserComment?> FindCommentAsync(int id) =>
