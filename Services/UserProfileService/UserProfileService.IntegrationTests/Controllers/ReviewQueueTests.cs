@@ -198,30 +198,60 @@ public class ReviewQueueTests : IDisposable
         late.ignore_reason.Should().Be(ResultIgnoreReason.NotPending);
     }
 
-    [Theory]
-    [InlineData("Completely different words", false)]
-    [InlineData("Rude words", true)]
-    public async Task OnlyScoresOfTheCurrentTextReachTheSample(string editedText, bool keepsScores)
+    [Fact]
+    public async Task RatingEditKeepsTheScoresForTheSample()
     {
         var (id, _) = await CommentScoredIntoReview();
         using var approve = await Approve(id);
-        using var edit = new HttpRequestMessage(HttpMethod.Put, $"{CommentsUrl}/{id}");
-        edit.Headers.Add("X-Test-Sub", AuthorId);
-        edit.Content = JsonContent.Create(new { comment = editedText, rating = 4 });
-        using var edited = await _client.SendAsync(edit);
-        edited.IsSuccessStatusCode.Should().BeTrue();
+        await EditAsAuthor(id, "Rude words");
 
         using var reject = await Reject(id);
 
         await AssertResult(reject, changed: [id], skipped: [], notFound: []);
         var sample = (await Samples()).Should().ContainSingle().Subject;
-        sample.text.Should().Be(editedText);
-        sample.model_label.Should().Be(keepsScores ? "offensive" : null);
-        sample.model_version.Should().Be(keepsScores ? "toxicity-v1" : null);
-        sample.toxicity_score.HasValue.Should().Be(keepsScores);
-        sample.hate_probability.HasValue.Should().Be(keepsScores);
-        sample.offensive_probability.HasValue.Should().Be(keepsScores);
-        sample.neither_probability.HasValue.Should().Be(keepsScores);
+        sample.model_label.Should().Be("offensive");
+        sample.model_version.Should().Be("toxicity-v1");
+        sample.toxicity_score.Should().BeApproximately(0.90, 1e-9);
+        sample.hate_probability.Should().Be(0.05);
+        sample.offensive_probability.Should().Be(0.85);
+        sample.neither_probability.Should().Be(0.10);
+    }
+
+    [Fact]
+    public async Task TextEditLeavesTheSampleAloneUntilTheNewTextIsDecided()
+    {
+        var (id, _) = await CommentScoredIntoReview();
+        using var approve = await Approve(id);
+
+        await EditAsAuthor(id, "Completely different words");
+
+        var untouched = (await Samples()).Should().ContainSingle().Subject;
+        untouched.text.Should().Be("Rude words");
+        untouched.decision.Should().Be(TrainingSampleDecision.Published);
+        untouched.toxicity_score.Should().BeApproximately(0.90, 1e-9);
+        using var early = await Reject(id);
+        await AssertResult(early, changed: [], skipped: [id], notFound: []);
+
+        var request = await _factory.RequestForAsync(id);
+        await _factory.DeliverResultAsync(ModerationPipeline.Scored(request, 0.60, 0.35, 0.05, "hate"));
+        using var reject = await Reject(id);
+
+        await AssertResult(reject, changed: [id], skipped: [], notFound: []);
+        var sample = (await Samples()).Should().ContainSingle().Subject;
+        sample.text.Should().Be("Completely different words");
+        sample.decision.Should().Be(TrainingSampleDecision.Rejected);
+        sample.model_label.Should().Be("hate");
+        sample.toxicity_score.Should().BeApproximately(0.95, 1e-9);
+        sample.hate_probability.Should().Be(0.60);
+    }
+
+    private async Task EditAsAuthor(int id, string text)
+    {
+        using var edit = new HttpRequestMessage(HttpMethod.Put, $"{CommentsUrl}/{id}");
+        edit.Headers.Add("X-Test-Sub", AuthorId);
+        edit.Content = JsonContent.Create(new { comment = text, rating = 4 });
+        using var edited = await _client.SendAsync(edit);
+        edited.StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
     // seeded dates follow the ids

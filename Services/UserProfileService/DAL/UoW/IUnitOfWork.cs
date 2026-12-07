@@ -15,4 +15,5 @@ public interface IUnitOfWork
     Task CommitTransactionAsync(CancellationToken cancellationToken);
     Task RollbackTransactionAsync(CancellationToken cancellationToken);
     Task<int> CompleteAsync(CancellationToken cancellationToken);
+    void DiscardChanges();
 }

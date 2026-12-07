@@ -441,19 +441,15 @@ public class CommentModerationTests : IDisposable
     }
 
     [Theory]
-    [InlineData("PUT", false)]
-    [InlineData("PUT", true)]
-    [InlineData("DELETE", false)]
-    [InlineData("DELETE", true)]
-    public async Task AuthorCannotChangeAnAwaitingComment(string method, bool inReview)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AuthorCannotDeleteAnAwaitingComment(bool inReview)
     {
         var id = Id(await CreateComment("Untouched"));
         if (inReview)
             await _factory.DeliverResultAsync(
                 Scored(await _factory.RequestForAsync(id), 0.0, 1.0, 0.0, "offensive"));
-        using var request = Request(new HttpMethod(method), $"{CommentsUrl}/{id}", AuthorId);
-        if (method == "PUT")
-            request.Content = JsonContent.Create(new { comment = "Changed", rating = 5 });
+        using var request = Request(HttpMethod.Delete, $"{CommentsUrl}/{id}", AuthorId);
 
         using var response = await _client.SendAsync(request);
 
@@ -478,6 +474,240 @@ public class CommentModerationTests : IDisposable
         (await _client.SendAsync(request)).StatusCode.Should().Be(expected);
     }
 
+    [Fact]
+    public async Task EditingThePublishedTextSendsTheCommentBackToTheModel()
+    {
+        var id = Id(await CreateComment("A lovely evening"));
+        await _factory.PublishByModelAsync(id);
+        var first = await StoredComment(id);
+        (await Read($"{CommentsUrl}/ByUserId/{AuthorId}", null)).Should().ContainSingle();
+
+        (await Edit(id, "You are all idiots", correlationId: "edit-trace")).Should().Be(HttpStatusCode.NoContent);
+
+        var comment = await StoredComment(id);
+        comment.status.Should().Be(CommentStatus.Pending);
+        comment.version.Should().Be(2);
+        comment.is_changed.Should().BeTrue();
+        comment.current_moderation_attempt_id.Should().NotBeNull()
+            .And.NotBe(first.current_moderation_attempt_id!.Value);
+        comment.toxicity_score.Should().BeNull();
+        comment.hate_probability.Should().BeNull();
+        comment.offensive_probability.Should().BeNull();
+        comment.neither_probability.Should().BeNull();
+        comment.model_label.Should().BeNull();
+        comment.model_version.Should().BeNull();
+        comment.policy_version.Should().BeNull();
+        comment.judged_at.Should().BeNull();
+        comment.decision_source.Should().BeNull();
+        comment.decision_actor_id.Should().BeNull();
+        comment.decision_at.Should().BeNull();
+        comment.decision_reason_code.Should().BeNull();
+        comment.decision_note.Should().BeNull();
+
+        var row = (await Outbox()).Should().HaveCount(2).And.Subject.Last();
+        row.comment_id.Should().Be(id);
+        row.comment_version.Should().Be(2);
+        row.moderation_attempt_id.Should().Be(comment.current_moderation_attempt_id!.Value);
+        await _factory.SendPendingRequestsAsync();
+        var request = _factory.Moderation.Sent.Last();
+        request.Body.GetProperty("text").GetString().Should().Be("You are all idiots");
+        request.Body.GetProperty("comment_version").GetInt32().Should().Be(2);
+        request.CorrelationId.Should().Be("edit-trace");
+
+        foreach (var url in new[] { $"{CommentsUrl}/ByUserId/{AuthorId}", $"{CommentsUrl}/ByEventId/{EventId}" })
+        foreach (var viewer in new[] { null, "2" })
+            (await Read(url, viewer)).Should().BeEmpty(url);
+        var own = (await Read($"{CommentsUrl}/mine?eventId={EventId}", AuthorId)).Should().ContainSingle().Subject;
+        own.GetProperty("status").GetString().Should().Be("AwaitingReview");
+        own.GetProperty("comment").GetString().Should().Be("You are all idiots");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EditingAnAwaitingCommentSupersedesItsAttempt(bool inReview)
+    {
+        var id = Id(await CreateComment("First wording"));
+        var first = await _factory.RequestForAsync(id);
+        if (inReview)
+        {
+            await _factory.DeliverResultAsync(Scored(first, 0.0, 1.0, 0.0, "offensive"));
+            (await AdminStatus(id)).Should().Be("InReview");
+        }
+
+        // pretend the first wording has been waiting a while
+        await Query(db => db.ModerationOutbox.ExecuteUpdateAsync(setters =>
+            setters.SetProperty(row => row.created_at, DateTime.UtcNow.AddHours(-1))));
+
+        (await Edit(id, "Second wording")).Should().Be(HttpStatusCode.NoContent);
+
+        var own = (await Read($"{CommentsUrl}/mine?eventId={EventId}", AuthorId)).Single();
+        own.GetProperty("comment").GetString().Should().Be("Second wording");
+        own.GetProperty("awaiting_since").GetDateTimeOffset()
+            .Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1));
+
+        await _factory.DeliverResultAsync(Scored(first, 0.0, 0.0, 1.0));
+
+        (await AdminStatus(id)).Should().Be("Pending");
+        var late = (await Results()).Last();
+        late.applied.Should().BeFalse();
+        late.ignore_reason.Should().Be(ResultIgnoreReason.StaleAttempt);
+
+        await _factory.SendPendingRequestsAsync();
+        await _factory.DeliverResultAsync(Scored(_factory.Moderation.Sent.Last(), 0.0, 0.0, 1.0));
+
+        (await AdminStatus(id)).Should().Be("Published");
+        (await Results()).Last().applied.Should().BeTrue();
+        (await Read($"{CommentsUrl}/ByEventId/{EventId}", null)).Should().ContainSingle()
+            .Which.GetProperty("comment").GetString().Should().Be("Second wording");
+    }
+
+    [Theory]
+    [InlineData("Published", 5)]
+    [InlineData("Published", 3)]
+    [InlineData("InReview", 5)]
+    [InlineData("InReview", 3)]
+    [InlineData("Pending", 5)]
+    [InlineData("Pending", 3)]
+    public async Task EditThatLeavesTheTextAloneKeepsTheModerationState(string status, int rating)
+    {
+        var id = Id(await CreateComment("Same words"));
+        var request = await _factory.RequestForAsync(id);
+        if (status == "Published")
+            await _factory.DeliverResultAsync(Scored(request, 0.0, 0.0, 1.0));
+        if (status == "InReview")
+            await _factory.DeliverResultAsync(Scored(request, 0.0, 1.0, 0.0, "offensive"));
+        var before = await StoredComment(id);
+
+        (await Edit(id, "Same words", rating)).Should().Be(HttpStatusCode.NoContent);
+
+        var after = await StoredComment(id);
+        after.status.ToString().Should().Be(status);
+        after.rating.Should().Be(rating);
+        after.is_changed.Should().BeTrue();
+        after.Should().BeEquivalentTo(before, options => options
+            .Excluding(comment => comment.rating)
+            .Excluding(comment => comment.is_changed)
+            .Excluding(comment => comment.user));
+        (await Outbox()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task EditingARejectedCommentIsNotFound()
+    {
+        var id = Id(await CreateComment("Taken down"));
+        await _factory.PublishByModelAsync(id);
+        await AdminReject(id);
+
+        (await Edit(id, "Another try")).Should().Be(HttpStatusCode.NotFound);
+
+        var comment = await StoredComment(id);
+        comment.comment.Should().Be("Taken down");
+        comment.status.Should().Be(CommentStatus.Rejected);
+        (await Outbox()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task OnlyTheAuthorCanEditAPublishedComment()
+    {
+        var id = Id(await CreateComment("Mine"));
+        await _factory.PublishByModelAsync(id);
+
+        (await Edit(id, "Not mine", subject: "2")).Should().Be(HttpStatusCode.Forbidden);
+
+        var comment = await StoredComment(id);
+        comment.comment.Should().Be("Mine");
+        comment.status.Should().Be(CommentStatus.Published);
+        (await Outbox()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ResultLandingWhileTheTextIsEditedDoesNotLoseTheEdit()
+    {
+        var id = Id(await CreateComment("First wording"));
+        var first = await _factory.RequestForAsync(id);
+        _factory.Interleaved.BeforeNextTransaction(
+            () => _factory.DeliverResultAsync(Scored(first, 0.0, 0.0, 1.0)));
+
+        (await Edit(id, "Second wording")).Should().Be(HttpStatusCode.NoContent);
+
+        (await Results()).Should().ContainSingle().Which.applied.Should().BeTrue();
+        var comment = await StoredComment(id);
+        comment.comment.Should().Be("Second wording");
+        comment.status.Should().Be(CommentStatus.Pending);
+        comment.version.Should().Be(2);
+        comment.toxicity_score.Should().BeNull();
+        comment.decision_source.Should().BeNull();
+        (await Outbox()).Should().HaveCount(2).And.Subject.Last()
+            .moderation_attempt_id.Should().Be(comment.current_moderation_attempt_id!.Value);
+    }
+
+    [Fact]
+    public async Task ResultLandingWhileOnlyTheRatingIsEditedKeepsTheVerdict()
+    {
+        var id = Id(await CreateComment("Same words"));
+        var first = await _factory.RequestForAsync(id);
+        _factory.Interleaved.BeforeNextTransaction(
+            () => _factory.DeliverResultAsync(Scored(first, 0.0, 0.0, 1.0)));
+
+        (await Edit(id, "Same words", rating: 5)).Should().Be(HttpStatusCode.NoContent);
+
+        var comment = await StoredComment(id);
+        comment.rating.Should().Be(5);
+        comment.status.Should().Be(CommentStatus.Published);
+        comment.version.Should().Be(1);
+        comment.toxicity_score.Should().NotBeNull();
+        (await Outbox()).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("approve", HttpStatusCode.NoContent, CommentStatus.Pending)]
+    [InlineData("reject", HttpStatusCode.NotFound, CommentStatus.Rejected)]
+    public async Task AdminDecisionLandingDuringAnEditIsRespected(string action, HttpStatusCode expected,
+        CommentStatus status)
+    {
+        var id = Id(await CreateComment("First wording"));
+        await _factory.DeliverResultAsync(
+            Scored(await _factory.RequestForAsync(id), 0.0, 1.0, 0.0, "offensive"));
+        _factory.Interleaved.BeforeNextTransaction(
+            () => action == "approve" ? AdminApprove(id) : AdminReject(id));
+
+        (await Edit(id, "Second wording")).Should().Be(expected);
+
+        (await StoredComment(id)).status.Should().Be(status);
+    }
+
+    [Fact]
+    public async Task EditThatKeepsConflictingAnswersAwaitingReview()
+    {
+        var id = Id(await CreateComment("First wording"));
+        await _factory.PublishByModelAsync(id);
+
+        async Task Flip()
+        {
+            await Query(db => db.UserComments.ExecuteUpdateAsync(setters => setters.SetProperty(
+                comment => comment.status,
+                comment => comment.status == CommentStatus.Published
+                    ? CommentStatus.InReview
+                    : CommentStatus.Published)));
+            _factory.Interleaved.BeforeNextTransaction(Flip);
+        }
+
+        _factory.Interleaved.BeforeNextTransaction(Flip);
+        using var request = Request(HttpMethod.Put, $"{CommentsUrl}/{id}", AuthorId);
+        request.Content = JsonContent.Create(new { comment = "Second wording", rating = 3 });
+
+        using var response = await _client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("detail").GetString().Should().Be("This comment is awaiting review");
+        var comment = await StoredComment(id);
+        comment.comment.Should().Be("First wording");
+        comment.version.Should().Be(1);
+        (await Outbox()).Should().ContainSingle();
+    }
+
     private async Task<JsonElement> CreateComment(string text = "Original comment", string? correlationId = null,
         HttpClient? client = null, string eventId = EventId)
     {
@@ -489,6 +719,18 @@ public class CommentModerationTests : IDisposable
         using var response = await (client ?? _client).SendAsync(request);
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private async Task<HttpStatusCode> Edit(int id, string text, int rating = 3, string subject = AuthorId,
+        string? correlationId = null)
+    {
+        using var request = Request(HttpMethod.Put, $"{CommentsUrl}/{id}", subject);
+        request.Content = JsonContent.Create(new { comment = text, rating });
+        if (correlationId is not null)
+            request.Headers.Add("X-Correlation-Id", correlationId);
+
+        using var response = await _client.SendAsync(request);
+        return response.StatusCode;
     }
 
     private static int Id(JsonElement comment) => comment.GetProperty("id").GetInt32();
@@ -534,6 +776,14 @@ public class CommentModerationTests : IDisposable
         var page = await response.Content.ReadFromJsonAsync<JsonElement>();
         return page.GetProperty("items").EnumerateArray().Single(item => item.GetProperty("id").GetInt32() == id)
             .GetProperty("status").GetString()!;
+    }
+
+    private async Task AdminApprove(int id)
+    {
+        using var request = Request(HttpMethod.Post, $"{AdminUrl}/approve", TestAuthHandler.DefaultSub, "admin");
+        request.Content = JsonContent.Create(new { ids = new[] { id } });
+        using var response = await _client.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     private async Task AdminReject(int id)

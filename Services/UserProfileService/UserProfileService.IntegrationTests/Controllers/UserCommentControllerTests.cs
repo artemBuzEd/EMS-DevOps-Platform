@@ -87,6 +87,7 @@ public class UserCommentControllerTests : IDisposable
         using var response = await _client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await _factory.PublishByModelAsync(original.id);
         var saved = await _client.GetFromJsonAsync<UserCommentResponceDTO>($"{CommentsUrl}/{original.id}");
         saved!.comment.Should().Be(text);
     }
@@ -124,6 +125,8 @@ public class UserCommentControllerTests : IDisposable
         using var response = await _client.SendAsync(request);
 
         response.StatusCode.Should().Be(expectedStatus);
+        if (expectedStatus == HttpStatusCode.NoContent)
+            await _factory.PublishByModelAsync(original.id);
         var comment = await _client.GetFromJsonAsync<UserCommentResponceDTO>($"{CommentsUrl}/{original.id}");
         if (expectedStatus == HttpStatusCode.NoContent)
         {
@@ -193,14 +196,14 @@ public class UserCommentControllerTests : IDisposable
         before.Should().Contain(comment => comment.id == original.id && comment.comment == original.comment);
 
         using var request = CreateRequest(HttpMethod.Put, original.id, AuthorId, "user");
-        request.Content = JsonContent.Create(new { comment = "Updated comment", rating = 5 });
+        // a text edit would hide the comment so only the rating shows the list was refreshed
+        request.Content = JsonContent.Create(new { original.comment, rating = 5 });
         using var response = await _client.SendAsync(request);
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var after = await GetAuthorComments();
         after.Should().ContainSingle(comment => comment.id == original.id)
-            .Which.Should().Match<UserCommentResponceDTO>(
-                comment => comment.comment == "Updated comment" && comment.rating == 5);
+            .Which.rating.Should().Be(5);
     }
 
     [Theory]

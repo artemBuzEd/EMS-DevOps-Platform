@@ -25,7 +25,7 @@ public static class ModerationPipeline
         this CustomWebApplicationFactory factory, int commentId)
     {
         await factory.SendPendingRequestsAsync();
-        return factory.Moderation.Sent.Single(request => request.CommentId == commentId);
+        return factory.Moderation.Sent.Last(request => request.CommentId == commentId);
     }
 
     public static async Task PublishByModelAsync(this CustomWebApplicationFactory factory, int commentId)

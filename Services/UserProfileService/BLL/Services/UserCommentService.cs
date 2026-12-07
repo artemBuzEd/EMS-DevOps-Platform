@@ -114,8 +114,7 @@ public class UserCommentService : IUserCommentService
     {
         var commentToCreate = dto.Adapt<UserComment>();
         commentToCreate.user_id = userId;
-        commentToCreate.status = CommentStatus.Pending;
-        commentToCreate.current_moderation_attempt_id = Guid.NewGuid();
+        commentToCreate.StartModerationAttempt();
         ModerationOutboxMessage request;
         try
         {
@@ -123,8 +122,7 @@ public class UserCommentService : IUserCommentService
             await _unitOfWork.UserCommentRepository.CreateAsync(commentToCreate);
             await _unitOfWork.CompleteAsync(cancellationToken);
             // the request carries the comment id so it is built after the first save
-            request = ModerationRequests.For(commentToCreate, correlationId, DateTime.UtcNow);
-            _unitOfWork.ModerationRepository.AddRequest(request);
+            request = QueueModerationRequest(commentToCreate, correlationId);
             await _unitOfWork.CompleteAsync(cancellationToken);
             await _unitOfWork.CommitTransactionAsync(cancellationToken);
         }
@@ -140,37 +138,58 @@ public class UserCommentService : IUserCommentService
         return response;
     }
 
-    public async Task UpdateAsync(int commentId, string userId, UserCommentUpdateRequestDTO dto, CancellationToken cancellationToken = default)
+    public async Task UpdateAsync(int commentId, string userId, UserCommentUpdateRequestDTO dto,
+        string? correlationId, CancellationToken cancellationToken = default)
     {
-        var comment = await _unitOfWork.UserCommentRepository.GetByIdAsync(commentId);
-        RefuseWhileAwaitingReview(comment, userId);
-        var commentToUpdate = RequirePublished(comment, commentId);
-        if (commentToUpdate.user_id != userId)
+        // a model result or an admin decision can land between the load and the save so try once more
+        if (!await TryUpdateAsync(commentId, userId, dto, correlationId, cancellationToken)
+            && !await TryUpdateAsync(commentId, userId, dto, correlationId, cancellationToken))
+            throw AwaitingReview();
+
+        await InvalidateAuthorCommentsAsync(userId);
+    }
+
+    // false means the comment changed under us and nothing was saved
+    private async Task<bool> TryUpdateAsync(int commentId, string userId, UserCommentUpdateRequestDTO dto,
+        string? correlationId, CancellationToken cancellationToken)
+    {
+        var comment = RequireEditable(
+            await _unitOfWork.UserCommentRepository.GetByIdAsync(commentId), userId, commentId);
+        if (comment.user_id != userId)
             throw new ForbiddenException("Only the author can edit this comment.");
 
+        var textChanged = comment.comment != dto.comment;
+        dto.Adapt(comment);
+        comment.is_changed = true;
         // the model never saw the new text
-        if (commentToUpdate.comment != dto.comment)
-            commentToUpdate.ClearModelScores();
-        dto.Adapt(commentToUpdate);
-        commentToUpdate.is_changed = true;
+        if (textChanged)
+        {
+            comment.version++;
+            comment.StartModerationAttempt();
+            comment.ClearModelScores();
+            comment.ClearDecision();
+        }
+
         try
         {
             await _unitOfWork.BeginTransactionAsync(cancellationToken);
+            if (textChanged)
+                QueueModerationRequest(comment, correlationId);
             await _unitOfWork.CompleteAsync(cancellationToken);
             await _unitOfWork.CommitTransactionAsync(cancellationToken);
+            return true;
         }
         catch (DbUpdateConcurrencyException)
         {
             await _unitOfWork.RollbackTransactionAsync(CancellationToken.None);
-            throw CommentNotFound(commentId);
+            _unitOfWork.DiscardChanges();
+            return false;
         }
         catch (Exception ex)
         {
             await _unitOfWork.RollbackTransactionAsync(cancellationToken);
             throw new ApplicationException("Error updating user comment: " + ex.Message);
         }
-
-        await InvalidateAuthorCommentsAsync(commentToUpdate.user_id);
     }
 
     public async Task<PagedList<UserCommentResponceDTO>> GetAllPaginated(UserCommentParameters parameters)
@@ -213,6 +232,13 @@ public class UserCommentService : IUserCommentService
         await InvalidateAuthorCommentsAsync(commentToDelete.user_id);
     }
     
+    private ModerationOutboxMessage QueueModerationRequest(UserComment comment, string? correlationId)
+    {
+        var request = ModerationRequests.For(comment, correlationId, DateTime.UtcNow);
+        _unitOfWork.ModerationRepository.AddRequest(request);
+        return request;
+    }
+
     private static string AuthorCommentsCacheKey(string authorId) => $"userComments_userId:{authorId}";
 
     public async Task InvalidateAuthorCommentsAsync(string authorId)
@@ -233,12 +259,20 @@ public class UserCommentService : IUserCommentService
     private static UserComment RequirePublished(UserComment? comment, int commentId) =>
         comment is { status: CommentStatus.Published } ? comment : throw CommentNotFound(commentId);
 
+    // others must not learn that an awaiting comment exists
+    private static UserComment RequireEditable(UserComment? comment, string userId, int commentId) =>
+        comment is not null && comment.user_id == userId && comment.status.IsAwaitingReview()
+            ? comment
+            : RequirePublished(comment, commentId);
+
     // one message for both states so the author cannot tell them apart
     private static void RefuseWhileAwaitingReview(UserComment? comment, string userId)
     {
         if (comment is not null && comment.user_id == userId && comment.status.IsAwaitingReview())
-            throw new ConflictException("This comment is awaiting review");
+            throw AwaitingReview();
     }
+
+    private static ConflictException AwaitingReview() => new("This comment is awaiting review");
 
     private static NotFoundException CommentNotFound(int commentId) =>
         new($"Comment with id {commentId} not found");

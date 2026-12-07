@@ -106,7 +106,8 @@ public class UserCommentController : ControllerBase
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
 
-        await _userCommentService.UpdateAsync(commentId, userId, dto, cancellationToken);
+        var correlationId = Request.Headers["X-Correlation-Id"].FirstOrDefault();
+        await _userCommentService.UpdateAsync(commentId, userId, dto, correlationId, cancellationToken);
         return NoContent();
     }
     

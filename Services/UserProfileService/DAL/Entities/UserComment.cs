@@ -32,6 +32,21 @@ public class UserComment
     
     public virtual UserProfile user { get; set; }
 
+    public void StartModerationAttempt()
+    {
+        status = CommentStatus.Pending;
+        current_moderation_attempt_id = Guid.NewGuid();
+    }
+
+    public void ClearDecision()
+    {
+        decision_source = null;
+        decision_actor_id = null;
+        decision_at = null;
+        decision_reason_code = null;
+        decision_note = null;
+    }
+
     public void ClearModelScores()
     {
         toxicity_score = null;

@@ -27,6 +27,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
     public FakeModerationRequestChannel Moderation { get; } = new();
 
+    public InterleavedWrites Interleaved { get; } = new();
+
     public CapturingLogger<AdminUserService> AdminUserLogs { get; } = new();
 
     public CapturingLogger<AdminCommentService> AdminCommentLogs { get; } = new();
@@ -55,7 +57,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                 services.Remove(d);
 
             services.AddDbContext<UserProfileDbContext>(options =>
-                options.UseSqlite(_connection).AddInterceptors(ProfileWrites));
+                options.UseSqlite(_connection).AddInterceptors(ProfileWrites, Interleaved));
             
             var cacheDescriptors = services
                 .Where(d => d.ServiceType == typeof(IDistributedCache))
