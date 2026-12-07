@@ -198,6 +198,32 @@ public class ReviewQueueTests : IDisposable
         late.ignore_reason.Should().Be(ResultIgnoreReason.NotPending);
     }
 
+    [Theory]
+    [InlineData("Completely different words", false)]
+    [InlineData("Rude words", true)]
+    public async Task OnlyScoresOfTheCurrentTextReachTheSample(string editedText, bool keepsScores)
+    {
+        var (id, _) = await CommentScoredIntoReview();
+        using var approve = await Approve(id);
+        using var edit = new HttpRequestMessage(HttpMethod.Put, $"{CommentsUrl}/{id}");
+        edit.Headers.Add("X-Test-Sub", AuthorId);
+        edit.Content = JsonContent.Create(new { comment = editedText, rating = 4 });
+        using var edited = await _client.SendAsync(edit);
+        edited.IsSuccessStatusCode.Should().BeTrue();
+
+        using var reject = await Reject(id);
+
+        await AssertResult(reject, changed: [id], skipped: [], notFound: []);
+        var sample = (await Samples()).Should().ContainSingle().Subject;
+        sample.text.Should().Be(editedText);
+        sample.model_label.Should().Be(keepsScores ? "offensive" : null);
+        sample.model_version.Should().Be(keepsScores ? "toxicity-v1" : null);
+        sample.toxicity_score.HasValue.Should().Be(keepsScores);
+        sample.hate_probability.HasValue.Should().Be(keepsScores);
+        sample.offensive_probability.HasValue.Should().Be(keepsScores);
+        sample.neither_probability.HasValue.Should().Be(keepsScores);
+    }
+
     // seeded dates follow the ids
     [Theory]
     [InlineData("", new[] { 4, 3, 2, 1 })]

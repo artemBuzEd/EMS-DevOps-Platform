@@ -5,6 +5,7 @@ namespace DAL.Entities.HelpModels;
 public class AdminCommentParameters
 {
     private const int MaxPageSize = 100;
+    public const string NewestFirst = "newest";
     public const string OldestFirst = "oldest";
 
     public string? EventId { get; set; }
@@ -20,7 +21,7 @@ public class AdminCommentParameters
 
     public string? Search { get; set; }
 
-    [AllowedValues(null, "newest", OldestFirst)]
+    [AllowedValues(null, NewestFirst, OldestFirst)]
     public string? Sort { get; set; }
 
     // The upper bound keeps the number of skipped rows within int.

@@ -148,6 +148,9 @@ public class UserCommentService : IUserCommentService
         if (commentToUpdate.user_id != userId)
             throw new ForbiddenException("Only the author can edit this comment.");
 
+        // the model never saw the new text
+        if (commentToUpdate.comment != dto.comment)
+            commentToUpdate.ClearModelScores();
         dto.Adapt(commentToUpdate);
         commentToUpdate.is_changed = true;
         try

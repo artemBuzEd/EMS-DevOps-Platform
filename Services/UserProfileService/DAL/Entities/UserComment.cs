@@ -31,4 +31,16 @@ public class UserComment
     public DateTime? judged_at { get; set; }
     
     public virtual UserProfile user { get; set; }
+
+    public void ClearModelScores()
+    {
+        toxicity_score = null;
+        hate_probability = null;
+        offensive_probability = null;
+        neither_probability = null;
+        model_label = null;
+        model_version = null;
+        policy_version = null;
+        judged_at = null;
+    }
 }
