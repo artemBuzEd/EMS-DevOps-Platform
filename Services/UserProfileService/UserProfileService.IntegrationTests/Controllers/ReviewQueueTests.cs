@@ -436,6 +436,28 @@ public class ReviewQueueTests : IDisposable
         (await StoredComment(Rejected)).status.Should().Be(CommentStatus.Rejected);
     }
 
+    [Fact]
+    public async Task OverlappingEditsNeverGiveTwoTextsTheSameVersion()
+    {
+        var (id, _) = await CommentScoredIntoReview();
+        var loaded = 0;
+        _factory.Interleaved.BeforeNextTransaction(async () =>
+        {
+            await EditAsAuthor(id, "Seen by the admin");
+            var request = await _factory.RequestForAsync(id);
+            await _factory.DeliverResultAsync(ModerationPipeline.Scored(request, 0.05, 0.85, 0.10, "offensive"));
+            loaded = await LoadedVersion(id);
+        });
+        await EditAsAuthor(id, "Never seen by the admin");
+        var latest = await _factory.RequestForAsync(id);
+        await _factory.DeliverResultAsync(ModerationPipeline.Scored(latest, 0.05, 0.85, 0.10, "offensive"));
+
+        using var response = await Approve((id, loaded));
+
+        await AssertResult(response, changed: [], skipped: [], notFound: [], stale: [id]);
+        (await Samples()).Should().BeEmpty();
+    }
+
     private Task<HttpResponseMessage> Restore(int id, int version = 1) =>
         _client.PostAsJsonAsync($"{AdminUrl}/{id}/restore", new { version });
 

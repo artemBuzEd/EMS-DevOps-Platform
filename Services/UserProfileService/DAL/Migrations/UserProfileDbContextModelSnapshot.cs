@@ -275,6 +275,7 @@ namespace DAL.Migrations
                         .HasColumnType("text");
 
                     b.Property<int>("version")
+                        .IsConcurrencyToken()
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
                         .HasDefaultValue(1);
