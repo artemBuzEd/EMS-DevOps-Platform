@@ -160,6 +160,7 @@ services:
     environment:
       - ConnectionStrings__UserProfileDb=Host=postgres;Port=5432;Database=${POSTGRES_USER_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};
       - ConnectionStrings__Redis=redis:6379,password=${REDIS_REQUIREPASS}
+      - ConnectionStrings__rabbitmq=amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
       - Kestrel__Endpoints__Rest__Url=http://*:8080
       - Kestrel__Endpoints__Rest__Protocols=Http1
       - Kestrel__Endpoints__Grpc__Url=http://*:50051
@@ -178,6 +179,8 @@ services:
       postgres:
           condition: service_healthy
       redis:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
       keycloak:
         condition: service_healthy

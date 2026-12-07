@@ -5,7 +5,6 @@ using BLL.DTOs.Validation;
 using BLL.DTOs.Validation.CreateValidation;
 using BLL.DTOs.Validation.UpdateValidation;
 using BLL.Mapping;
-using BLL.Moderation;
 using BLL.Services;
 using BLL.Services.Contracts;
 using Common.FileStorage;
@@ -24,6 +23,7 @@ using Microsoft.Extensions.FileProviders;
 using ServiceDefaults;
 using WebApplication1.GrpcService;
 using WebApplication1.Keycloak;
+using WebApplication1.Messaging;
 using WebApplication1.Middleware;
 
 AppContext.SetSwitch("System.Net.Http.SocketsHttpHandler.Http2UnencryptedSupport", true);
@@ -100,9 +100,7 @@ builder.Services.AddScoped<IAdminEventDependentsService, AdminEventDependentsSer
 builder.Services.AddScoped<IAdminCommentService, AdminCommentService>();
 builder.Services.AddScoped<IAdminUserService, AdminUserService>();
 //Moderation
-builder.Services.Configure<ModerationOptions>(builder.Configuration.GetSection(ModerationOptions.Section));
-builder.Services.AddScoped<OutboxDispatcher>();
-builder.Services.AddScoped<ModerationResultHandler>();
+builder.AddCommentModeration();
 //Validation
 builder.Services.AddFluentValidationAutoValidation();
 builder.Services.AddFluentValidationClientsideAdapters();

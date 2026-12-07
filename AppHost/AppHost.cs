@@ -85,12 +85,14 @@ var userProfile = builder.AddProject<Projects.UserProfileServiceAPI>("UserProfil
     //.WithReplicas(3)
     .WithReference(redis)
     .WithReference(userProfileDb)
+    .WithReference(rabbitmq)
     .WithEnvironment("Keycloak__Authority", keycloakAuthority)
     .WithEnvironment("Keycloak__Audience", "ems-api")
     .WithEnvironment("Keycloak__RequireHttpsMetadata", "false")
     .WithEnvironment("Keycloak__AdminClientSecret", emsAdminClientSecret)
     .WaitFor(postgres)
-    .WaitFor(redis);
+    .WaitFor(redis)
+    .WaitFor(rabbitmq);
 
 var venue = builder.AddProject<Projects.VenueService>("VenueService")
     //.WithReplicas(3)
