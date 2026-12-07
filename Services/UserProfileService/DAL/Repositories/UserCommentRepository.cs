@@ -19,7 +19,10 @@ public class UserCommentRepository : GenericRepository<UserComment>, IUserCommen
 
     public async Task<IEnumerable<UserComment>> GetAllByEventId(string id)
     {
-        return await Published.AsNoTracking().Where(u => u.event_id == id).ToListAsync();
+        // an update moves the row so the order has to be explicit
+        return await Published.AsNoTracking().Where(u => u.event_id == id)
+            .OrderByDescending(u => u.added_at).ThenByDescending(u => u.id)
+            .ToListAsync();
     }
 
     public async Task<IEnumerable<UserComment>> GetAllByUserId(string id)

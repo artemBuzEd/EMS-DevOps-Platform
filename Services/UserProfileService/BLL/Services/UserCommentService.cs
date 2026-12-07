@@ -92,7 +92,9 @@ public class UserCommentService : IUserCommentService
 
     private static List<UserCommentResponceDTO> Merge(
         List<UserCommentResponceDTO> published, List<UserCommentResponceDTO> awaiting) =>
-        published.Concat(awaiting.ExceptBy(published.Select(c => c.id), c => c.id)).ToList();
+        published.Concat(awaiting.ExceptBy(published.Select(c => c.id), c => c.id))
+            .OrderByDescending(c => c.added_at).ThenByDescending(c => c.id)
+            .ToList();
 
     public async Task<UserInfoFromCommentResponceDTO> GetUserInfoFromCommentId(int commentId)
     {

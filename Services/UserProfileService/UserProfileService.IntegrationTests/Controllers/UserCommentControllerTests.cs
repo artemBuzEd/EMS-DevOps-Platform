@@ -305,19 +305,38 @@ public class UserCommentControllerTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("ByEventId/{0}")]
+    [InlineData("ByUserId/" + AuthorId)]
+    [InlineData("mine?eventId={0}")]
+    public async Task CommentLists_ReturnNewestFirst(string route)
+    {
+        var eventId = Guid.NewGuid().ToString("N")[..24];
+        var older = await CreatePublishedComment("Older comment", eventId);
+        var newer = await CreatePublishedComment("Newer comment", eventId);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{CommentsUrl}/{string.Format(route, eventId)}");
+        Authenticate(request, AuthorId, "user");
+
+        using var response = await _client.SendAsync(request);
+        var comments = await response.Content.ReadFromJsonAsync<List<UserCommentResponceDTO>>();
+
+        comments!.Where(c => c.event_id == eventId).Select(c => c.id).Should().Equal(newer.id, older.id);
+    }
+
     private async Task<List<UserCommentResponceDTO>> GetAuthorComments()
     {
         return (await _client.GetFromJsonAsync<List<UserCommentResponceDTO>>(
             $"{CommentsUrl}/ByUserId/{AuthorId}"))!;
     }
 
-    private async Task<UserCommentResponceDTO> CreatePublishedComment(string text = "Original comment")
+    private async Task<UserCommentResponceDTO> CreatePublishedComment(string text = "Original comment",
+        string? eventId = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, CommentsUrl);
         Authenticate(request, AuthorId, "user");
         request.Content = JsonContent.Create(new
         {
-            event_id = Guid.NewGuid().ToString("N")[..24],
+            event_id = eventId ?? Guid.NewGuid().ToString("N")[..24],
             comment = text,
             rating = 3
         });
