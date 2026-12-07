@@ -21,11 +21,12 @@ public class DeleteEventCommandHandlerTests
         _repoMock = new Mock<IEventRepository>();
         _fileStorageMock = new Mock<IFileStorage>();
         _handler = new DeleteEventCommandHandler(_repoMock.Object, _fileStorageMock.Object,
-            NullLogger<DeleteEventCommandHandler>.Instance, new MemoryCache(new MemoryCacheOptions()));
+            NullLogger<DeleteEventCommandHandler>.Instance, new MemoryCache(new MemoryCacheOptions()),
+            Mock.Of<IUnitOfWork>(), Mock.Of<IOutboxRepository>());
     }
 
     [Fact]
-    public async Task Handle_EventWithPicture_DeletesBlobBeforeEntity()
+    public async Task Handle_EventWithPicture_DeletesBlobAndEntity()
     {
         var entity = TestData.CreateEvent();
         entity.SetPictureUrl("http://localhost/uploads/events/abc-xyz.png");

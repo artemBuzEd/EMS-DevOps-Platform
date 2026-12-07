@@ -6,6 +6,7 @@ using Application.Validations.CreateEventValidations;
 using Check.GrpcService;
 using Check.Middleware;
 using Check.MongoDbDI;
+using Check.Messaging;
 using Common.FileStorage;
 using FluentValidation;
 using MediatR;
@@ -93,6 +94,9 @@ builder.Services.RegisterMapsterConfiguration();
 builder.Services.AddValidatorsFromAssembly(typeof(CreateEventCommandValidator).Assembly);
 
 builder.Services.AddMongoDb(builder.Configuration);
+
+// Event messages
+builder.AddEventMessaging();
 
 // File Storage
 builder.Services.AddLocalFileStorage(builder.Configuration);

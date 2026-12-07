@@ -12,7 +12,19 @@ public class InMemoryEventRepository : IEventRepository
 {
     private readonly ConcurrentDictionary<string, Event> _store = new(StringComparer.OrdinalIgnoreCase);
 
+    public List<string>? Journal { get; init; }
+
     public void Reset() => _store.Clear();
+
+    public Action Snapshot()
+    {
+        var before = _store.ToArray();
+        return () =>
+        {
+            _store.Clear();
+            foreach (var (id, ev) in before) _store[id] = ev;
+        };
+    }
 
     public Task<IQueryable<Event>> GetAllAsync() => Task.FromResult(_store.Values.AsQueryable());
 
@@ -42,6 +54,7 @@ public class InMemoryEventRepository : IEventRepository
     public Task DeleteAsync(string id)
     {
         _store.TryRemove(id, out _);
+        Journal?.Add("event deleted");
         return Task.CompletedTask;
     }
 

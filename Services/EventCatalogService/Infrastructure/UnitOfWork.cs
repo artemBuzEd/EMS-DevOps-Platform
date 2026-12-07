@@ -3,7 +3,7 @@ using MongoDB.Driver;
 
 namespace Infrastructure;
 
-public class UnitOfWork : IUnitOfWork
+public class UnitOfWork : IMongoUnitOfWork
 {
     private readonly IMongoClient _mongoClient;
     private IClientSessionHandle? _session;

@@ -14,9 +14,9 @@ namespace Infrastructure.Repositories;
 public class EventRepository : IEventRepository
 {
     private readonly MongoDbContext _context;
-    private readonly IUnitOfWork _unitOfWork;
+    private readonly IMongoUnitOfWork _unitOfWork;
 
-    public EventRepository(MongoDbContext context, IUnitOfWork unitOfWork)
+    public EventRepository(MongoDbContext context, IMongoUnitOfWork unitOfWork)
     {
         _context = context;
         _unitOfWork = unitOfWork;

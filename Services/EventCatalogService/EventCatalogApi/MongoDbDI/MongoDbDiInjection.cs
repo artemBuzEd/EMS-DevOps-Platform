@@ -35,10 +35,12 @@ public static class MongoDbDiInjection
         serviceCollection.AddScoped<MongoDbContext>();
 
         // Register Unit of Work
-        serviceCollection.AddScoped<IUnitOfWork, UnitOfWork>();
+        serviceCollection.AddScoped<IMongoUnitOfWork, UnitOfWork>();
+        serviceCollection.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<IMongoUnitOfWork>());
 
         // Register Repositories
         serviceCollection.AddScoped<IEventRepository, EventRepository>();
+        serviceCollection.AddScoped<IOutboxRepository, OutboxRepository>();
 
         return serviceCollection;
     }

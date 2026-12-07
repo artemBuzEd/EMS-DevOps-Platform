@@ -199,7 +199,8 @@ public class EventsController : BaseApiController
             adminSubject = User.FindFirstValue(ClaimTypes.NameIdentifier);
         }
 
-        var command = new DeleteEventCommand(id, reason, adminSubject);
+        var correlationId = Request.Headers["X-Correlation-Id"].FirstOrDefault();
+        var command = new DeleteEventCommand(id, reason, adminSubject, correlationId);
         return await HandleDeleteCommand<DeleteEventCommand>(command, cancellationToken);
     }
 

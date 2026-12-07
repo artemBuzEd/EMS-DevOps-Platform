@@ -64,11 +64,13 @@ var eventCatalog = builder.AddProject<Projects.EventCatalogApi>("EventCatalogSer
     .WithEnvironment("ConnectionStrings__EventCatalogDb",
         ReferenceExpression.Create($"{mongo.Resource.ConnectionStringExpression}&directConnection=true"))
     .WithReference(redis)
+    .WithReference(rabbitmq)
     .WithEnvironment("Keycloak__Authority", keycloakAuthority)
     .WithEnvironment("Keycloak__Audience", "ems-api")
     .WithEnvironment("Keycloak__RequireHttpsMetadata", "false")
     .WaitFor(mongo)
-    .WaitFor(redis);
+    .WaitFor(redis)
+    .WaitFor(rabbitmq);
 
 if (builder.ExecutionContext.IsRunMode)
 {
