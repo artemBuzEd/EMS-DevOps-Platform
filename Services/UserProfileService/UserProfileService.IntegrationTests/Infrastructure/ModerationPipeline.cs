@@ -42,7 +42,7 @@ public static class ModerationPipeline
     public static string Failed(SentModerationRequest request) =>
         Result(request, "failed", null, null, null, null, null, null, "RuntimeError: out of memory");
 
-    // field names and shapes follow the detox service's ModerationResult
+    // field names and shapes follow ModerationResult in the detox service
     private static string Result(SentModerationRequest request, string outcome, Guid? messageId, Guid? attemptId,
         int? version, object? probabilities, double? harmful, string? label, string? error) =>
         JsonSerializer.Serialize(new

@@ -2,7 +2,7 @@ using RabbitMQ.Client;
 
 namespace WebApplication1.Messaging;
 
-// must match app/consumer.py in the detox service or the broker refuses the declaration
+// must match the detox consumer or the broker refuses the declaration
 public static class ModerationTopology
 {
     public const string Exchange = "moderation";

@@ -593,7 +593,7 @@ export async function createComment(
   return (await res.json()) as Comment;
 }
 
-// the caller's own comments for one event including those awaiting review
+// own comments for one event including those awaiting review
 export async function getMyComments(
   eventId: string,
   signal?: AbortSignal,

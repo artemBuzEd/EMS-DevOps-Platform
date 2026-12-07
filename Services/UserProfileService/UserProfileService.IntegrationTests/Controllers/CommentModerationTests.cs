@@ -128,7 +128,7 @@ public class CommentModerationTests : IDisposable
         sent.last_error.Should().BeNull();
     }
 
-    // ADR 0003 with review 0.80, reject 0.90, hate review 0.30 and auto reject off
+    // default thresholds from ADR 0003 with auto reject off
     [Theory]
     [InlineData(0.05, 0.1500001, 0.7999999, "offensive", "Published")]
     [InlineData(0.05, 0.75, 0.20, "offensive", "InReview")]
