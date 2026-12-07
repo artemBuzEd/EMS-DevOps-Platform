@@ -9,7 +9,7 @@ import { StarRating } from "@/components/StarRating";
 import { inputClass, labelClass } from "@/components/events/create/formStyles";
 import { ApiError, getAdminComments, rejectComment, restoreComment } from "@/lib/api";
 import { formatShortDate, shortUserLabel } from "@/lib/format";
-import type { AdminComment, CommentModerationResult, PagedResult } from "@/lib/types";
+import type { AdminComment, CommentModerationResult, CommentStatus, PagedResult } from "@/lib/types";
 import { useResource } from "@/lib/useResource";
 
 const PATH = "/admin/comments";
@@ -24,6 +24,13 @@ const rejectReasons = [
   { value: "off-topic", label: "Off-topic" },
   { value: "other", label: "Other" },
 ];
+
+const statusLabels: Record<CommentStatus, string> = {
+  Published: "Published",
+  Pending: "Pending",
+  InReview: "In Review",
+  Rejected: "Rejected",
+};
 
 const secondaryButton =
   "rounded border border-white/15 px-3 py-1.5 text-sm text-primary hover:border-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo";
@@ -376,8 +383,9 @@ function Filters({ values }: { values: { get(name: string): string | null } }) {
             className={`${inputClass(false)} [color-scheme:dark]`}
           >
             <option value="">Any status</option>
-            <option value="Published">Published</option>
-            <option value="Rejected">Rejected</option>
+            {Object.entries(statusLabels).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
           </select>
         </div>
         <div className="min-w-0">
@@ -483,7 +491,7 @@ function CommentRow({
         <div>
           <span className="block text-xs text-on-surface-variant">Status</span>
           <span className={`text-sm font-medium ${comment.status === "Rejected" ? "text-error" : "text-on-surface"}`}>
-            {comment.status}
+            {statusLabels[comment.status] ?? comment.status}
           </span>
           {comment.status === "Rejected" && reason && (
             <span className="mt-1 block text-xs text-on-surface-variant">{reason}</span>
