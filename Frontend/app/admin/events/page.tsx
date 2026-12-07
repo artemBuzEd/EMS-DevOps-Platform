@@ -138,8 +138,8 @@ function Events() {
         <ConfirmDialog
           title="Delete event"
           description={dialog.dependents
-            ? `${dialog.dependents.comments} comments and ${dialog.dependents.calendarEntries} calendar entries will remain orphaned.`
-            : "Couldn’t fetch the number of comments and calendar entries that will remain orphaned."}
+            ? `${dialog.dependents.comments} comments and ${dialog.dependents.calendarEntries} calendar entries will be deleted.`
+            : "Couldn’t fetch the number of comments and calendar entries that will be deleted."}
           confirmLabel="Delete event"
           pendingLabel="Deleting…"
           reason={{ kind: "text", label: "Reason" }}
