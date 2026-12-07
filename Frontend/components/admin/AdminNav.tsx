@@ -1,9 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { getAdminComments } from "@/lib/api";
-import { useResource } from "@/lib/useResource";
 
 const REVIEW_QUEUE = "/admin/comments?status=InReview&sort=oldest";
 
@@ -18,17 +18,27 @@ const sections: { label: string; href?: string }[] = [
   { label: "Moderation policy" },
 ];
 
-export function AdminNav({ moderationCount }: { moderationCount: number }) {
+export function AdminNav({ reviewCountVersion }: { reviewCountVersion: number }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const inQueue = pathname === "/admin/comments" &&
     searchParams.get("status") === "InReview" && searchParams.get("sort") === "oldest";
   const current = inQueue ? REVIEW_QUEUE : pathname;
-  // no count is better than a wrong zero when the request fails
-  const inReview = useResource(
-    (signal) => getAdminComments("status=InReview&pageSize=1", signal),
-    [pathname, searchParams.toString(), moderationCount],
-  );
+  const query = searchParams.toString();
+  const [inReview, setInReview] = useState<number | "unavailable">();
+
+  // the last count stays up while the next one loads
+  useEffect(() => {
+    const controller = new AbortController();
+    getAdminComments("status=InReview&pageSize=1", controller.signal)
+      .then(({ totalCount }) => {
+        if (!controller.signal.aborted) setInReview(totalCount);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setInReview("unavailable");
+      });
+    return () => controller.abort();
+  }, [pathname, query, reviewCountVersion]);
 
   return (
     <nav aria-label="Admin Console sections">
@@ -46,10 +56,10 @@ export function AdminNav({ moderationCount }: { moderationCount: number }) {
                 }`}
               >
                 {label}
-                {href === REVIEW_QUEUE && inReview.status === "ready" && (
+                {href === REVIEW_QUEUE && inReview !== undefined && (
                   <span className="font-mono text-xs">
-                    {inReview.data.totalCount.toLocaleString()}
-                    <span className="sr-only"> in review</span>
+                    {inReview.toLocaleString()}
+                    <span className="sr-only"> In Review</span>
                   </span>
                 )}
               </Link>

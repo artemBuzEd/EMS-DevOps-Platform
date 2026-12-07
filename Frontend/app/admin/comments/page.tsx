@@ -46,7 +46,7 @@ type Action = "Approve" | "Reject" | "Restore";
 type Running = { action: "Approve" | "Restore"; ids: number[] };
 
 const resultMessages: Record<Action, { changed: string; skipped: string }> = {
-  Approve: { changed: "Comment approved.", skipped: "This comment is no longer in review." },
+  Approve: { changed: "Comment approved.", skipped: "This comment is no longer In Review." },
   Reject: { changed: "Comment rejected.", skipped: "This comment can no longer be rejected." },
   Restore: { changed: "Comment restored.", skipped: "This comment is already published." },
 };
@@ -168,12 +168,17 @@ function Comments() {
     }
   }
 
-  async function run({ action, ids }: Running, question: string, bulk: boolean) {
+  async function run(
+    { action, ids }: Running,
+    question: string,
+    bulk: boolean,
+    send: () => Promise<CommentModerationResult>,
+  ) {
     if (!window.confirm(question)) return;
     setRunning({ action, ids });
     setFeedback(undefined);
     try {
-      const result = await (action === "Approve" ? approveComments(ids) : restoreComment(ids[0]));
+      const result = await send();
       if (bulk) showCounts(result);
       else showResult(result, action);
     } catch (error) {
@@ -235,17 +240,23 @@ function Comments() {
             setFeedback(undefined);
             setRejection({ kind: "bulk", ids, queryString });
           }}
-          onApprove={(id) =>
-            run({ action: "Approve", ids: [id] }, "Approve this comment? It will be visible to everyone.", false)}
+          onApprove={(id) => run(
+            { action: "Approve", ids: [id] },
+            "Approve this comment? It will be visible to everyone.",
+            false,
+            () => approveComments([id]),
+          )}
           onApproveSelected={(ids) => run(
             { action: "Approve", ids },
             `Approve ${ids.length} ${ids.length === 1 ? "comment? It" : "comments? They"} will be visible to everyone.`,
             true,
+            () => approveComments(ids),
           )}
           onRestore={(id) => run(
             { action: "Restore", ids: [id] },
             "Restore this comment? It will be visible to everyone again.",
             false,
+            () => restoreComment(id),
           )}
         />
       )}
@@ -404,8 +415,8 @@ function Filters({ values }: { values: { get(name: string): string | null } }) {
       const value = String(form.get(key) ?? "").trim();
       if (value) next.set(key, value);
     }
-    const sort = values.get("sort");
-    if (sort) next.set("sort", sort);
+    // oldest first belongs to the status it was opened with
+    if (values.get("sort") === "oldest" && next.get("status") === values.get("status")) next.set("sort", "oldest");
     router.push(hrefFor(next));
   }
 
@@ -600,9 +611,9 @@ function ModelVerdict({ comment }: { comment: AdminComment }) {
 
   const facts = [
     ["Model label", modelLabel],
-    ["Toxicity Score", toxicityScore === null ? "—" : `${(toxicityScore * 100).toFixed(1)}%`],
-    ["P(hate)", hateProbability?.toFixed(3) ?? "—"],
-    ["Model version", modelVersion ?? "—"],
+    ["Toxicity Score", toxicityScore === null ? "unavailable" : `${(toxicityScore * 100).toFixed(1)}%`],
+    ["P(hate)", hateProbability?.toFixed(3) ?? "unavailable"],
+    ["Model version", modelVersion ?? "unavailable"],
   ];
 
   return (

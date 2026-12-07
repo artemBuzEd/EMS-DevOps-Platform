@@ -9,8 +9,8 @@ import { useAuth } from "@/lib/auth/useAuth";
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
   const { authenticated, user, login } = useAuth();
-  const [moderationCount, setModerationCount] = useState(0);
-  const refreshReviewCount = useCallback(() => setModerationCount((count) => count + 1), []);
+  const [reviewCountVersion, setReviewCountVersion] = useState(0);
+  const refreshReviewCount = useCallback(() => setReviewCountVersion((version) => version + 1), []);
   const redirectStarted = useRef(false);
   const signIn = useCallback(() => login({ redirectUri: window.location.href }), [login]);
 
@@ -56,7 +56,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         <aside className="border-b border-white/[0.08] bg-surface-lowest px-4 py-5 md:px-6 lg:sticky lg:top-14 lg:self-start lg:min-h-[calc(100vh-3.5rem)] lg:border-r lg:border-b-0 lg:py-10">
           <p className="mb-4 text-lg font-semibold tracking-tight">Admin Console</p>
           <Suspense>
-            <AdminNav moderationCount={moderationCount} />
+            <AdminNav reviewCountVersion={reviewCountVersion} />
           </Suspense>
         </aside>
         <div className="min-w-0 px-4 py-8 md:px-6 lg:px-10 lg:py-10">
