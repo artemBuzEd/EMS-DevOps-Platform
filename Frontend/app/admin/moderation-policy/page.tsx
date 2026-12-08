@@ -177,58 +177,61 @@ function PolicyForm({ policy, onChange, onSaved, onConflict }: PolicyFormProps) 
     }
   }
 
+  // the dialog has its own form so it cannot sit inside this one
   return (
-    <form noValidate onSubmit={submit} className={`mt-6 grid gap-6 p-6 ${panel}`}>
-      <div className="max-w-sm">
-        <label htmlFor="policy-mode" className={labelClass}>Mode</label>
-        <select
-          id="policy-mode"
-          value={mode}
-          onChange={(event) => setMode(event.target.value as ModerationMode)}
-          aria-describedby="policy-mode-help"
-          className={`${inputClass(!!errors.mode)} [color-scheme:dark]`}
-        >
-          {modes.map((option) => <option key={option} value={option}>{option}</option>)}
-        </select>
-        <p id="policy-mode-help" className={helpClass}>{modeEffects[mode]}</p>
-        {errors.mode && <p role="alert" className={errorTextClass}>{errors.mode}</p>}
-      </div>
-      <div className="grid gap-4 sm:grid-cols-3">
-        {thresholds.map(({ name, label, help }) => (
-          <div key={name} className="min-w-0">
-            <label htmlFor={`policy-${name}`} className={labelClass}>{label}</label>
-            <input
-              id={`policy-${name}`}
-              type="number"
-              min={0}
-              max={1}
-              step={0.01}
-              value={values[name]}
-              onChange={(event) => setValues((current) => ({ ...current, [name]: event.target.value }))}
-              aria-invalid={!!errors[name]}
-              aria-describedby={`policy-${name}-help`}
-              className={`${inputClass(!!errors[name])} [color-scheme:dark]`}
-            />
-            <p id={`policy-${name}-help`} className={errors[name] ? errorTextClass : helpClass}>{errors[name] ?? help}</p>
-          </div>
-        ))}
-      </div>
-      <div>
-        <label className="flex items-center gap-3 text-sm text-on-surface">
-          <input type="checkbox" checked={autoReject} onChange={(event) => setAutoReject(event.target.checked)} className="size-4 accent-indigo" />
-          Auto-reject
-        </label>
-        {errors.autoRejectEnabled && <p role="alert" className={errorTextClass}>{errors.autoRejectEnabled}</p>}
-      </div>
-      <div>
-        <button type="submit" className="rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo">
-          Save
-        </button>
-      </div>
+    <>
+      <form noValidate onSubmit={submit} className={`mt-6 grid gap-6 p-6 ${panel}`}>
+        <div className="max-w-sm">
+          <label htmlFor="policy-mode" className={labelClass}>Mode</label>
+          <select
+            id="policy-mode"
+            value={mode}
+            onChange={(event) => setMode(event.target.value as ModerationMode)}
+            aria-describedby="policy-mode-help"
+            className={`${inputClass(!!errors.mode)} [color-scheme:dark]`}
+          >
+            {modes.map((option) => <option key={option} value={option}>{option}</option>)}
+          </select>
+          <p id="policy-mode-help" className={helpClass}>{modeEffects[mode]}</p>
+          {errors.mode && <p role="alert" className={errorTextClass}>{errors.mode}</p>}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {thresholds.map(({ name, label, help }) => (
+            <div key={name} className="min-w-0">
+              <label htmlFor={`policy-${name}`} className={labelClass}>{label}</label>
+              <input
+                id={`policy-${name}`}
+                type="number"
+                min={0}
+                max={1}
+                step={0.01}
+                value={values[name]}
+                onChange={(event) => setValues((current) => ({ ...current, [name]: event.target.value }))}
+                aria-invalid={!!errors[name]}
+                aria-describedby={`policy-${name}-help`}
+                className={`${inputClass(!!errors[name])} [color-scheme:dark]`}
+              />
+              <p id={`policy-${name}-help`} className={errors[name] ? errorTextClass : helpClass}>{errors[name] ?? help}</p>
+            </div>
+          ))}
+        </div>
+        <div>
+          <label className="flex items-center gap-3 text-sm text-on-surface">
+            <input type="checkbox" checked={autoReject} onChange={(event) => setAutoReject(event.target.checked)} className="size-4 accent-indigo" />
+            Auto-reject
+          </label>
+          {errors.autoRejectEnabled && <p role="alert" className={errorTextClass}>{errors.autoRejectEnabled}</p>}
+        </div>
+        <div>
+          <button type="submit" className="rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo">
+            Save
+          </button>
+        </div>
+      </form>
       {pending && (
         <SaveDialog settings={pending} onClose={() => setPending(null)} onConfirm={(reason) => save(pending, reason)} />
       )}
-    </form>
+    </>
   );
 }
 
