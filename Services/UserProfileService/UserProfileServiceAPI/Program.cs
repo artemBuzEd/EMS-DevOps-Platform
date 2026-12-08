@@ -1,3 +1,4 @@
+using BLL.DTOs.Request.ModerationPolicy;
 using BLL.DTOs.Request.UserComment;
 using BLL.DTOs.Request.UserEventCalendar;
 using BLL.DTOs.Request.UserProfile;
@@ -99,6 +100,7 @@ builder.Services.AddScoped<IAdminOverviewService, AdminOverviewService>();
 builder.Services.AddScoped<IAdminEventDependentsService, AdminEventDependentsService>();
 builder.Services.AddScoped<IAdminCommentService, AdminCommentService>();
 builder.Services.AddScoped<IAdminUserService, AdminUserService>();
+builder.Services.AddScoped<IAdminModerationPolicyService, AdminModerationPolicyService>();
 //Moderation
 builder.AddCommentModeration();
 //Events
@@ -115,6 +117,7 @@ builder.Services.AddScoped<IValidator<RejectCommentsRequest>, RejectCommentsVali
 builder.Services.AddScoped<IValidator<ApproveCommentsRequest>, ApproveCommentsValidation>();
 builder.Services.AddScoped<IValidator<RetryCommentsRequest>, RetryCommentsValidation>();
 builder.Services.AddScoped<IValidator<ReleaseCommentsRequest>, ReleaseCommentsValidation>();
+builder.Services.AddScoped<IValidator<UpdateModerationPolicyRequest>, UpdateModerationPolicyValidation>();
 //Update Validators
 builder.Services.AddScoped<IValidator<UserCommentUpdateRequestDTO>, UserCommentUpdateValidation>();
 builder.Services.AddScoped<IValidator<UserProfileUpdateRequestDTO>, UserProfileUpdateValidation>();

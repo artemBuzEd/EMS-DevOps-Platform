@@ -19,7 +19,7 @@ public class AdminOverviewService(IUnitOfWork unitOfWork, IOptions<ModerationOpt
         var totalComments = await unitOfWork.UserCommentRepository.CountAsync(cancellationToken);
         var recentComments = await unitOfWork.UserCommentRepository.CountAsync(cancellationToken,
             comment => comment.added_at >= firstDate && comment.added_at < tomorrow);
-        var overduePending = await unitOfWork.UserCommentRepository.CountPendingRequestedBeforeAsync(
+        var overduePending = await unitOfWork.UserCommentRepository.CountPendingSinceBeforeAsync(
             DateTime.UtcNow.AddMinutes(-moderation.Value.PendingAlertMinutes), cancellationToken);
 
         return new UserOverviewCounts(totalUsers, totalComments, recentComments, overduePending);

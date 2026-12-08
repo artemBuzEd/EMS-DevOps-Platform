@@ -17,7 +17,6 @@ public enum ResultDisposition
 public class ModerationResultHandler(
     IUnitOfWork unitOfWork,
     IUserCommentService userComments,
-    IOptions<ModerationOptions> options,
     IOptions<TrainingSampleOptions> trainingSampleOptions,
     ILogger<ModerationResultHandler> logger)
 {
@@ -65,18 +64,23 @@ public class ModerationResultHandler(
             {
                 record.ignore_reason = ResultIgnoreReason.Failed;
             }
-            else if (await unitOfWork.UserCommentRepository.ApplyModelJudgementAsync(result.CommentId,
-                         result.ModerationAttemptId, result.CommentVersion, Judge(result, scores), cancellationToken))
-            {
-                record.applied = true;
-                // read after the update locked the row so this is the text that was scored
-                var comment = (await FindCommentAsync(result.CommentId))!;
-                changedAuthorId = comment.user_id;
-                await KeepPseudoLabelAsync(comment, scores, cancellationToken);
-            }
             else
             {
-                record.ignore_reason = WhyIgnored(await FindCommentAsync(result.CommentId), result);
+                var policy = await moderation.GetPolicyAsync(cancellationToken);
+                if (await unitOfWork.UserCommentRepository.ApplyModelJudgementAsync(result.CommentId,
+                        result.ModerationAttemptId, result.CommentVersion, Judge(policy, result, scores),
+                        cancellationToken))
+                {
+                    record.applied = true;
+                    // read after the update locked the row so this is the text that was scored
+                    var comment = (await FindCommentAsync(result.CommentId))!;
+                    changedAuthorId = comment.user_id;
+                    await KeepPseudoLabelAsync(comment, scores, cancellationToken);
+                }
+                else
+                {
+                    record.ignore_reason = WhyIgnored(await FindCommentAsync(result.CommentId), result);
+                }
             }
 
             moderation.AddResult(record);
@@ -122,15 +126,14 @@ public class ModerationResultHandler(
             : ResultIgnoreReason.NotPending;
     }
 
-    private ModelJudgement Judge(ModerationResultMessage result, ModelScores scores)
+    private static ModelJudgement Judge(ModerationPolicy policy, ModerationResultMessage result, ModelScores scores)
     {
         var (hate, offensive, neither) = scores.Probabilities;
         var toxicityScore = ModerationDecisionRule.ToxicityScore(neither);
-        var (status, reasonCode) =
-            ModerationDecisionRule.Decide(options.Value, toxicityScore, hate, scores.Label);
+        var (status, reasonCode) = ModerationDecisionRule.Decide(policy, toxicityScore, hate, scores.Label);
 
         return new ModelJudgement(status, reasonCode, (double)toxicityScore, hate, offensive, neither,
-            scores.Label, result.ModelVersion, ModerationOptions.PolicyVersion, DateTime.UtcNow);
+            scores.Label, result.ModelVersion, policy.version, DateTime.UtcNow);
     }
 
     private static ModerationResult ToRecord(ModerationResultMessage result) => new()

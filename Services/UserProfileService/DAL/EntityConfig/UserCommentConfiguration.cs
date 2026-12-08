@@ -21,5 +21,7 @@ public class UserCommentConfiguration : IEntityTypeConfiguration<UserComment>
         builder.Property(u => u.is_changed).HasDefaultValue(false);
         builder.Property(u => u.status).HasDefaultValue(CommentStatus.Published).IsConcurrencyToken();
         builder.Property(u => u.version).HasDefaultValue(1).IsConcurrencyToken();
+        // a retry changes only the attempt so an edit has to notice it
+        builder.Property(u => u.current_moderation_attempt_id).IsConcurrencyToken();
     }
 }

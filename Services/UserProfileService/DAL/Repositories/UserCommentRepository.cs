@@ -58,19 +58,21 @@ public class UserCommentRepository : GenericRepository<UserComment>, IUserCommen
         if (eventId is not null)
             query = query.Where(c => c.event_id == eventId);
 
-        // added_at holds only a date so the waiting time comes from the request
+        // added_at holds only a date so the waiting time comes from the request or the hold
         return query.Select(c => new AwaitingComment(c, _context.ModerationOutbox
                 .Where(request => request.moderation_attempt_id == c.current_moderation_attempt_id)
                 .Select(request => (DateTime?)request.created_at)
-                .FirstOrDefault()))
+                .FirstOrDefault() ?? c.held_at))
             .ToListAsync();
     }
 
-    // the wait is timed from the same request the author sees and a comment without one is overdue
-    public Task<long> CountPendingRequestedBeforeAsync(DateTime cutoff, CancellationToken cancellationToken) =>
-        _table.LongCountAsync(c => c.status == CommentStatus.Pending && !_context.ModerationOutbox
-            .Any(request => request.moderation_attempt_id == c.current_moderation_attempt_id
-                            && request.created_at >= cutoff), cancellationToken);
+    // the wait is timed as the author sees it and a comment with neither time is overdue
+    public Task<long> CountPendingSinceBeforeAsync(DateTime cutoff, CancellationToken cancellationToken) =>
+        _table.LongCountAsync(c => c.status == CommentStatus.Pending
+            && (c.held_at == null || c.held_at < cutoff)
+            && !_context.ModerationOutbox.Any(request =>
+                request.moderation_attempt_id == c.current_moderation_attempt_id
+                && request.created_at >= cutoff), cancellationToken);
 
     public Task<UserInfoAndComment?> GetUserInfoByCommentId(int commentId)
     {

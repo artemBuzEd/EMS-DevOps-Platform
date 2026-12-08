@@ -21,6 +21,8 @@ public class UserComment
 
     public int version { get; set; } = 1;
     public Guid? current_moderation_attempt_id { get; set; }
+    // a held comment has no request to time the wait from
+    public DateTime? held_at { get; set; }
     public double? toxicity_score { get; set; }
     public double? hate_probability { get; set; }
     public double? offensive_probability { get; set; }
@@ -36,19 +38,42 @@ public class UserComment
     {
         status = CommentStatus.Pending;
         current_moderation_attempt_id = Guid.NewGuid();
+        held_at = null;
+    }
+
+    public void EnterModeration(ModerationPolicy policy, DateTime enteredAt)
+    {
+        switch (policy.mode)
+        {
+            case ModerationMode.Bypass:
+                status = CommentStatus.Published;
+                current_moderation_attempt_id = null;
+                held_at = null;
+                // with no decision source this shows the model was skipped
+                policy_version = policy.version;
+                break;
+            case ModerationMode.Hold:
+                status = CommentStatus.Pending;
+                current_moderation_attempt_id = null;
+                held_at = enteredAt;
+                break;
+            default:
+                StartModerationAttempt();
+                break;
+        }
     }
 
     // the model never saw the new text so nothing decided about the old one still holds
-    public void ResetForNewText()
+    public void ResetForNewText(ModerationPolicy policy, DateTime editedAt)
     {
         version++;
-        StartModerationAttempt();
         ClearModelScores();
         decision_source = null;
         decision_actor_id = null;
         decision_at = null;
         decision_reason_code = null;
         decision_note = null;
+        EnterModeration(policy, editedAt);
     }
 
     private void ClearModelScores()

@@ -157,7 +157,7 @@ public class CommentModerationTests : IDisposable
         comment.neither_probability.Should().Be(neither);
         comment.model_label.Should().Be(label);
         comment.model_version.Should().Be("toxicity-v1");
-        comment.policy_version.Should().Be(0);
+        comment.policy_version.Should().Be(1);
     }
 
     [Theory]
@@ -169,36 +169,17 @@ public class CommentModerationTests : IDisposable
     public async Task AutoRejectRejectsFromTheRejectThreshold(double hate, double offensive, double neither,
         string label, string expected, string? reason)
     {
-        using var factory = _factory.WithWebHostBuilder(builder =>
-            builder.UseSetting("Moderation:AutoRejectEnabled", "true"));
-        using var client = factory.CreateClient();
-        var id = Id(await CreateComment(client: client));
-        await Send(factory);
-        var request = _factory.Moderation.Sent.Single();
+        await _client.ChangePolicyAsync(autoReject: true);
+        var id = Id(await CreateComment());
+        var request = await _factory.RequestForAsync(id);
 
-        await Deliver(factory, Scored(request, hate, offensive, neither, label));
+        await _factory.DeliverResultAsync(Scored(request, hate, offensive, neither, label));
 
         var comment = await StoredComment(id);
         comment.status.ToString().Should().Be(expected);
         comment.decision_source.Should().Be(CommentDecisionSource.AiPolicy);
         comment.decision_reason_code.Should().Be(reason);
-    }
-
-    [Fact]
-    public async Task ThresholdsComeFromConfiguration()
-    {
-        using var factory = _factory.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("Moderation:ReviewThreshold", "0.50");
-            builder.UseSetting("Moderation:HateReviewThreshold", "0.99");
-        });
-        using var client = factory.CreateClient();
-        var id = Id(await CreateComment(client: client));
-        await Send(factory);
-
-        await Deliver(factory, Scored(_factory.Moderation.Sent.Single(), 0.4, 0.1, 0.5, "offensive"));
-
-        (await StoredComment(id)).status.Should().Be(CommentStatus.InReview);
+        comment.policy_version.Should().Be(2);
     }
 
     [Fact]
@@ -709,14 +690,14 @@ public class CommentModerationTests : IDisposable
     }
 
     private async Task<JsonElement> CreateComment(string text = "Original comment", string? correlationId = null,
-        HttpClient? client = null, string eventId = EventId)
+        string eventId = EventId)
     {
         using var request = Request(HttpMethod.Post, CommentsUrl, AuthorId);
         request.Content = JsonContent.Create(new { event_id = eventId, comment = text, rating = 3 });
         if (correlationId is not null)
             request.Headers.Add("X-Correlation-Id", correlationId);
 
-        using var response = await (client ?? _client).SendAsync(request);
+        using var response = await _client.SendAsync(request);
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
@@ -792,21 +773,6 @@ public class CommentModerationTests : IDisposable
         request.Content = JsonContent.Create(new { items = new[] { new { id, version = 1 } }, reasonCode = "spam" });
         using var response = await _client.SendAsync(request);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-    }
-
-    private static async Task Send(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory)
-    {
-        using var scope = factory.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<BLL.Moderation.OutboxDispatcher>()
-            .SendPendingAsync(CancellationToken.None);
-    }
-
-    private static async Task Deliver(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory,
-        string body)
-    {
-        using var scope = factory.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<BLL.Moderation.ModerationResultHandler>()
-            .HandleAsync(System.Text.Encoding.UTF8.GetBytes(body), CancellationToken.None);
     }
 
     private async Task<T> Query<T>(Func<UserProfileDbContext, Task<T>> query)

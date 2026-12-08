@@ -15,6 +15,9 @@ import type {
   EventDependents,
   EventListItem,
   EventWithOrganizer,
+  ModerationPolicy,
+  ModerationPolicyChange,
+  ModerationPolicySettings,
   Organizer,
   PagedResult,
   UserDashboardResponse,
@@ -378,6 +381,53 @@ async function moderateComment(path: string, body: object): Promise<CommentModer
     throw new ApiError(res.status, `Comment moderation failed (${res.status})`);
   }
   return (await res.json()) as CommentModerationResult;
+}
+
+const POLICY_BASE = `${BASE_URL}/api/users/admin/moderation-policy`;
+
+export async function getModerationPolicy(signal?: AbortSignal): Promise<ModerationPolicy> {
+  const res = await authedFetch(POLICY_BASE, {
+    signal,
+    cache: "no-store",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) throw new ApiError(res.status, `GET moderation policy failed (${res.status})`);
+  return (await res.json()) as ModerationPolicy;
+}
+
+export async function getModerationPolicyHistory(
+  page: number,
+  pageSize: number,
+  signal?: AbortSignal,
+): Promise<PagedResult<ModerationPolicyChange>> {
+  const res = await authedFetch(`${POLICY_BASE}/history?page=${page}&pageSize=${pageSize}`, {
+    signal,
+    cache: "no-store",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) throw new ApiError(res.status, `GET moderation policy history failed (${res.status})`);
+  return (await res.json()) as PagedResult<ModerationPolicyChange>;
+}
+
+// a conflict answers with the policy someone else saved
+export async function updateModerationPolicy(
+  body: ModerationPolicySettings & { version: number; reason: string },
+): Promise<{ saved: boolean; policy: ModerationPolicy }> {
+  const res = await authedFetch(POLICY_BASE, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (res.ok || res.status === 409) {
+    return { saved: res.ok, policy: (await res.json()) as ModerationPolicy };
+  }
+  const problem = res.status === 400
+    ? (await res.json().catch(() => null)) as { errors?: Record<string, string[]> } | null
+    : null;
+  const message = res.status === 403
+    ? "You’re not authorized to change the moderation policy."
+    : `Couldn’t save the policy (${res.status}).`;
+  throw new ApiError(res.status, message, problem?.errors);
 }
 
 // ── Edit Profile (/settings/profile) ─────────────────────────────────────────

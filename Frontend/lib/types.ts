@@ -230,6 +230,29 @@ export interface EventDependents {
   calendarEntries: number;
 }
 
+export type ModerationMode = "Normal" | "Bypass" | "Hold";
+
+export interface ModerationPolicySettings {
+  mode: ModerationMode;
+  reviewThreshold: number;
+  rejectThreshold: number;
+  hateReviewThreshold: number;
+  autoRejectEnabled: boolean;
+}
+
+export interface ModerationPolicy extends ModerationPolicySettings {
+  version: number;
+  updatedAt: string;
+  updatedBy: string | null; // null for the seeded policy
+}
+
+export interface ModerationPolicyChange extends ModerationPolicySettings {
+  version: number;
+  changedAt: string;
+  changedBy: string | null;
+  reason: string;
+}
+
 // GET /api/aggregator/admin/comments -> PagedResult<AdminComment>
 export interface AdminComment {
   id: number;

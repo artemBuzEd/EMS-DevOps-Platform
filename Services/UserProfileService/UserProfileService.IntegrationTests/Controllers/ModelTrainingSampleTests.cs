@@ -99,12 +99,10 @@ public class ModelTrainingSampleTests : IDisposable
     public async Task SampleIsKeptWhateverStatusTheCommentGets(bool autoReject, double hate, string label,
         string reason, CommentStatus status)
     {
-        using var factory = _factory.WithWebHostBuilder(builder =>
-            builder.UseSetting("Moderation:AutoRejectEnabled", autoReject.ToString()));
-        using var client = factory.CreateClient();
-        var id = await CreateComment("Harmful words", client);
+        await _client.ChangePolicyAsync(autoReject: autoReject);
+        var id = await CreateComment("Harmful words");
 
-        await Score(id, hate, offensive: 0.99 - hate, neither: 0.01, label, factory);
+        await Score(id, hate, offensive: 0.99 - hate, neither: 0.01, label);
 
         (await StoredComment(id)).status.Should().Be(status);
         var sample = (await Samples()).Should().ContainSingle().Subject;

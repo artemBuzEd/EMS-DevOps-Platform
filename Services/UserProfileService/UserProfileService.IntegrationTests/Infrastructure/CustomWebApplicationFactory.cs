@@ -38,6 +38,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
     public CapturingLogger<EventDeletedHandler> EventDeletedLogs { get; } = new();
 
+    public CapturingLogger<AdminModerationPolicyService> PolicyLogs { get; } = new();
+
     public CustomWebApplicationFactory()
     {
         _connection = new SqliteConnection("DataSource=:memory:");
@@ -94,6 +96,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             services.AddSingleton<ILogger<AdminUserService>>(AdminUserLogs);
             services.AddSingleton<ILogger<AdminCommentService>>(AdminCommentLogs);
             services.AddSingleton<ILogger<EventDeletedHandler>>(EventDeletedLogs);
+            services.AddSingleton<ILogger<AdminModerationPolicyService>>(PolicyLogs);
         });
     }
 

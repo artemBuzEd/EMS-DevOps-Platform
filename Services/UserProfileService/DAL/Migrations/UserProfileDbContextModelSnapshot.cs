@@ -74,6 +74,114 @@ namespace DAL.Migrations
                     b.ToTable("ModerationOutbox", (string)null);
                 });
 
+            modelBuilder.Entity("DAL.Entities.ModerationPolicy", b =>
+                {
+                    b.Property<int>("id")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("auto_reject_enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("hate_review_threshold")
+                        .HasColumnType("numeric");
+
+                    b.Property<int>("mode")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("reject_threshold")
+                        .HasColumnType("numeric");
+
+                    b.Property<decimal>("review_threshold")
+                        .HasColumnType("numeric");
+
+                    b.Property<DateTime>("updated_at")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("updated_by")
+                        .HasColumnType("text");
+
+                    b.Property<int>("version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("id");
+
+                    b.ToTable("moderation_policy", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_moderation_policy_hate_review_below_review", "hate_review_threshold < review_threshold");
+
+                            t.HasCheckConstraint("CK_moderation_policy_hate_review_range", "hate_review_threshold >= 0 AND hate_review_threshold <= 1");
+
+                            t.HasCheckConstraint("CK_moderation_policy_reject_range", "reject_threshold >= 0 AND reject_threshold <= 1");
+
+                            t.HasCheckConstraint("CK_moderation_policy_review_below_reject", "review_threshold < reject_threshold");
+
+                            t.HasCheckConstraint("CK_moderation_policy_review_range", "review_threshold >= 0 AND review_threshold <= 1");
+
+                            t.HasCheckConstraint("CK_moderation_policy_single_row", "id = 1");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            id = 1,
+                            auto_reject_enabled = false,
+                            hate_review_threshold = 0.30m,
+                            mode = 0,
+                            reject_threshold = 0.90m,
+                            review_threshold = 0.80m,
+                            updated_at = new DateTime(2026, 12, 7, 0, 0, 0, 0, DateTimeKind.Utc),
+                            version = 1
+                        });
+                });
+
+            modelBuilder.Entity("DAL.Entities.ModerationPolicyHistory", b =>
+                {
+                    b.Property<int>("version")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("auto_reject_enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("changed_at")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("changed_by")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("hate_review_threshold")
+                        .HasColumnType("numeric");
+
+                    b.Property<int>("mode")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("reject_threshold")
+                        .HasColumnType("numeric");
+
+                    b.Property<decimal>("review_threshold")
+                        .HasColumnType("numeric");
+
+                    b.HasKey("version");
+
+                    b.ToTable("moderation_policy_history", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            version = 1,
+                            auto_reject_enabled = false,
+                            changed_at = new DateTime(2026, 12, 7, 0, 0, 0, 0, DateTimeKind.Utc),
+                            hate_review_threshold = 0.30m,
+                            mode = 0,
+                            reason = "initial policy",
+                            reject_threshold = 0.90m,
+                            review_threshold = 0.80m
+                        });
+                });
+
             modelBuilder.Entity("DAL.Entities.ModerationResult", b =>
                 {
                     b.Property<int>("id")
@@ -211,6 +319,7 @@ namespace DAL.Migrations
                         .HasColumnType("character varying(500)");
 
                     b.Property<Guid?>("current_moderation_attempt_id")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<string>("decision_actor_id")
@@ -234,6 +343,9 @@ namespace DAL.Migrations
 
                     b.Property<double?>("hate_probability")
                         .HasColumnType("double precision");
+
+                    b.Property<DateTime?>("held_at")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<bool>("is_changed")
                         .ValueGeneratedOnAdd()

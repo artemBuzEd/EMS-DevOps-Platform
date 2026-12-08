@@ -114,15 +114,16 @@ public class UserCommentService : IUserCommentService
     {
         var commentToCreate = dto.Adapt<UserComment>();
         commentToCreate.user_id = userId;
-        commentToCreate.StartModerationAttempt();
-        ModerationOutboxMessage request;
+        var now = DateTime.UtcNow;
         try
         {
             await _unitOfWork.BeginTransactionAsync(cancellationToken);
+            var policy = await _unitOfWork.ModerationRepository.GetPolicyAsync(cancellationToken);
+            commentToCreate.EnterModeration(policy, now);
             await _unitOfWork.UserCommentRepository.CreateAsync(commentToCreate);
             await _unitOfWork.CompleteAsync(cancellationToken);
             // the request carries the comment id so it is built after the first save
-            request = QueueModerationRequest(commentToCreate, correlationId);
+            QueueModerationRequest(commentToCreate, correlationId, now);
             await _unitOfWork.CompleteAsync(cancellationToken);
             await _unitOfWork.CommitTransactionAsync(cancellationToken);
         }
@@ -134,7 +135,7 @@ public class UserCommentService : IUserCommentService
 
         await InvalidateAuthorCommentsAsync(commentToCreate.user_id);
         var response = commentToCreate.Adapt<UserCommentResponceDTO>();
-        response.awaiting_since = request.created_at;
+        response.awaiting_since = commentToCreate.status == CommentStatus.Pending ? now : null;
         return response;
     }
 
@@ -161,14 +162,17 @@ public class UserCommentService : IUserCommentService
         var textChanged = comment.comment != dto.comment;
         dto.Adapt(comment);
         comment.is_changed = true;
-        if (textChanged)
-            comment.ResetForNewText();
 
         try
         {
             await _unitOfWork.BeginTransactionAsync(cancellationToken);
             if (textChanged)
-                QueueModerationRequest(comment, correlationId);
+            {
+                var now = DateTime.UtcNow;
+                var policy = await _unitOfWork.ModerationRepository.GetPolicyAsync(cancellationToken);
+                comment.ResetForNewText(policy, now);
+                QueueModerationRequest(comment, correlationId, now);
+            }
             await _unitOfWork.CompleteAsync(cancellationToken);
             await _unitOfWork.CommitTransactionAsync(cancellationToken);
             return true;
@@ -226,11 +230,13 @@ public class UserCommentService : IUserCommentService
         await InvalidateAuthorCommentsAsync(commentToDelete.user_id);
     }
     
-    private ModerationOutboxMessage QueueModerationRequest(UserComment comment, string? correlationId)
+    // only a comment with an attempt is waiting for the model
+    private void QueueModerationRequest(UserComment comment, string? correlationId, DateTime requestedAt)
     {
-        var request = ModerationRequests.For(comment, correlationId, DateTime.UtcNow);
-        _unitOfWork.ModerationRepository.AddRequest(request);
-        return request;
+        if (comment.current_moderation_attempt_id is null)
+            return;
+
+        _unitOfWork.ModerationRepository.AddRequest(ModerationRequests.For(comment, correlationId, requestedAt));
     }
 
     private static string AuthorCommentsCacheKey(string authorId) => $"userComments_userId:{authorId}";
